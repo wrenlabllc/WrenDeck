@@ -19,6 +19,8 @@ products[]            benefit definitions + tracked selection live here
   identity            issuing bank, co-brand partner, loyalty program,
                       network, aliases — each institution with source
                       and confidence
+  image_ref           optional; user-saved card image for the
+                      product (see below)
   benefits[]          amount, period, reset rule, eligible merchants,
                       credit labels, spend threshold, tracked flag,
                       untrackable flag + reason, researched_at, source,
@@ -64,6 +66,22 @@ Key rules:
 - Card `status` is `active` or `archived`. Archived cards keep their
   records for history but are excluded from active totals, the
   headline, the expiry task list, and alerts.
+- **Custom card image is product-level.** A product may carry an
+  optional `image_ref`: a user-supplied image shown on every card
+  face of that product instead of the default illustration, with
+  removal restoring the default. It is a local reference only —
+  an inline `data:image/…` URI or a host-local identifier the
+  rendering host resolves from agent-local storage. It is never a
+  remote URL: renderers must not fetch an image over the network
+  to draw a face, and the image is never sent to a server (it is
+  user data, under the same rule as the ledger). Persistence
+  mirrors the tracked selection: the template hands changes to the
+  host via `window.WrenDeckPersistImage(product_id, image_ref)`
+  (`null` on removal) when provided, otherwise keeps a
+  `{product_id: image_ref}` map in localStorage
+  (`wrendeck-product-images`) and re-applies it on load; the
+  localStorage fallback is read only when no host hook exists, so
+  a stale fallback never overrides the host-persisted image.
 - Ignored benefits (`tracked: false`) and untrackable benefits stay in
   the ledger so search can label them; they are excluded from totals
   and alerts.
@@ -97,3 +115,6 @@ provenance, so conforming ledgers are unchanged; a ledger missing it
 was already non-conforming and the agent migrates it in place by
 re-researching the definition and recording source + date, preserving
 tracked selections, alerts sent, and declined cards.
+The optional product `image_ref` was likewise added within
+version 1: existing ledgers without it remain valid unchanged
+(absence means the default card-face illustration).

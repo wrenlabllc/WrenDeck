@@ -32,6 +32,26 @@ each platform renders the same content natively.
   across re-renders as a UI-only `{card_id: expanded}` map in
   localStorage (`wrendeck-expanded`) — never the ledger, and
   separate from the tracked-selection persistence below.
+  Expand/collapse is animated smoothly with fixed layering: the
+  card face is pinned above the benefit panel for the whole
+  transition (explicit z-index, face over panel), the panel slides
+  solidly out from under the face on expand (tucked under it from
+  the first frame) and slides back under it on collapse (released
+  only when the collapse finishes). The panel must never paint
+  over the face mid-transition and then snap underneath — in
+  particular, no opacity fade on the panel, since a fading element
+  forms its own stacking context and flips layer order when the
+  fade ends.
+- **Custom card image (per product):** the user may save their own
+  image for a card product; it is stored at the product level
+  (shared by every card of that product, like definitions and the
+  tracked selection), replaces the default card-face illustration
+  on all of the product's card faces, and can be removed to
+  restore the default. The expiring-amount strip and face text
+  stay readable over the image via a scrim. The image is
+  user-supplied and local-only: it is never sent to a server, and
+  a remote image URL is never fetched to render a face (see
+  `ledger-schema.md` for the `image_ref` field and persistence).
 - **Per card, expanded:** harvested-vs-fee capsule, fee line
   ("Fee $Y · charged Nov 6") with a slim 12-segment month-tick
   timeline toward the next fee, benefit rows, and fully-used benefits

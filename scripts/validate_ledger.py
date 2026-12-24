@@ -89,6 +89,16 @@ def validate(ledger):
                         err(f"product {pid}: identity.{field}.name is required")
                     if inst.get("confidence") not in CONFIDENCE | {None}:
                         err(f"product {pid}: identity.{field}.confidence invalid")
+        image_ref = p.get("image_ref")
+        if image_ref is not None and (
+            not isinstance(image_ref, str) or not image_ref.strip()
+            or re.match(r"(https?:)?//", image_ref.strip(), re.I)
+        ):
+            # Local reference only (data:image URI or host-local id):
+            # a remote URL would make renderers fetch user imagery
+            # over the network, which the privacy rules forbid.
+            err(f"product {pid}: image_ref must be a non-empty local "
+                "reference, never a remote URL")
         if not isinstance(p.get("benefits"), list):
             err(f"product {pid}: benefits is required and must be an array")
         bids = set()

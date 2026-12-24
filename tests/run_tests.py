@@ -634,18 +634,18 @@ if (!html.includes('data-expand="card-example-4242"')
   throw new Error("later-expiring card not collapsed: " + html);
 if (!html.includes('aria-expanded="true">Collapse'))
   throw new Error("soonest-expiring card not expanded: " + html);
-if ((html.match(/class="panel"/g) || []).length !== 1)
+if ((html.match(/class="panel card-panel"/g) || []).length !== 1)
   throw new Error("expected exactly one expanded panel: " + html);
 // Expanding the collapsed card persists the choice across renders.
 setExpanded("card-example-4242", true);
 html = $("content").innerHTML;
-if ((html.match(/class="panel"/g) || []).length !== 2)
+if ((html.match(/class="panel card-panel"/g) || []).length !== 2)
   throw new Error("expanded choice not preserved: " + html);
 const saved = JSON.parse(store["wrendeck-expanded"]);
 if (saved["card-example-4242"] !== true)
   throw new Error("expansion choice not persisted: " + JSON.stringify(saved));
 render();
-if (($("content").innerHTML.match(/class="panel"/g) || []).length !== 2)
+if (($("content").innerHTML.match(/class="panel card-panel"/g) || []).length !== 2)
   throw new Error("expansion lost on re-render");
 console.log("ok");
 """)
@@ -753,6 +753,92 @@ html = $("content").innerHTML;
 if (!html.includes('class="fee-timeline"')
     || (html.match(/class="seg filled"/g) || []).length !== 6)
   throw new Error("timeline from next_expected alone wrong: " + html);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_product_image_local_only_and_product_level():
+    # Optional within schema v1: absent and data-URI refs are valid,
+    # a remote URL is not (renderers must never fetch face imagery).
+    ledger = copy.deepcopy(LEDGER)
+    assert validate_ledger.validate(ledger) == []
+    ledger["products"][0]["image_ref"] = "data:image/png;base64,iVBORw0KGgo="
+    assert validate_ledger.validate(ledger) == []
+    ledger["products"][0]["image_ref"] = "https://example.com/card.png"
+    errors = validate_ledger.validate(ledger)
+    assert any("image_ref" in e for e in errors), errors
+    schema = json.loads((ROOT / "references" / "ledger.schema.json").read_text(
+        encoding="utf-8"))
+    assert "image_ref" in schema["$defs"]["product"]["properties"]
+    # Template: image renders on every card face of the product,
+    # persists via host hook, removal restores the default, and a
+    # remote ref never renders.
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = {};
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+const card2 = JSON.parse(JSON.stringify(data.cards[0]));
+card2.id = "card-example-9876"; card2.last_four = "9876";
+data.cards.push(card2);
+loadLedger(data);
+let html = $("content").innerHTML;
+if (!html.includes('data-image-input="example-travel"')
+    || html.includes("has-image"))
+  throw new Error("default face / add-image control wrong: " + html);
+setProductImage("example-travel", "data:image/png;base64,iVBORw0KGgo=");
+html = $("content").innerHTML;
+if ((html.match(/has-image/g) || []).length !== 2
+    || (html.match(/class="scrim"/g) || []).length !== 2
+    || !html.includes('data-image-remove="example-travel"'))
+  throw new Error("product image not on both faces: " + html);
+const savedImages = JSON.parse(store["wrendeck-product-images"]);
+if (!savedImages["example-travel"].startsWith("data:image/png"))
+  throw new Error("image not persisted: " + JSON.stringify(savedImages));
+// Host hook takes over persistence; removal reports null.
+let hostCall = null;
+window.WrenDeckPersistImage = (pid, ref) => { hostCall = [pid, ref]; };
+setProductImage("example-travel", null);
+html = $("content").innerHTML;
+if (html.includes("has-image") || !html.includes("Add card image"))
+  throw new Error("removal did not restore default: " + html);
+if (JSON.stringify(hostCall) !== '["example-travel",null]')
+  throw new Error("host hook not called on removal: " + hostCall);
+// Remote refs never render as a fetched background.
+delete window.WrenDeckPersistImage;
+data.products[0].image_ref = "https://example.com/card.png";
+loadLedger(data);
+if ($("content").innerHTML.includes("example.com/card.png"))
+  throw new Error("remote image ref rendered");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_expand_collapse_layering_no_snap():
+    # The motivating bug: panel painted over the face mid-transition,
+    # then snapped underneath. Face must be pinned above the panel
+    # with explicit z-index, panel tucked under it, no opacity fade.
+    html = (ROOT / "assets" / "overview-template.html").read_text(
+        encoding="utf-8")
+    face = re.search(r"\.cardface \{([^}]*)\}", html).group(1)
+    panel = re.search(r"\.card-panel \{([^}]*)\}", html).group(1)
+    assert "z-index:2" in face, face
+    assert "z-index:1" in panel and "margin-top:-16px" in panel, panel
+    assert "transition:height" in panel and "opacity" not in panel, panel
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+loadLedger(JSON.parse(JSON.stringify(SAMPLE_LEDGER)));
+const html = $("content").innerHTML;
+if (!html.includes('class="cardstack"')
+    || !html.includes('data-panel-for="card-example-4242"'))
+  throw new Error("card stack/panel hooks missing: " + html);
 console.log("ok");
 """)
     if out is not None:
