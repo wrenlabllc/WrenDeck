@@ -109,7 +109,10 @@ def compute(ledger, txns, as_of):
                 if start is None:  # anniversary reset without an anchor
                     break
                 d = date.fromisoformat(t["date"])
-                if not (start <= d <= end) or t.get("status") == "pending":
+                # Bound by as_of as well as the period: a historical
+                # snapshot must not count future credits or spend
+                # later in the same period.
+                if not (start <= d <= min(end, as_of)) or t.get("status") == "pending":
                     continue
                 desc = t["description"].lower()
                 merchant = (t.get("merchant") or "").lower()

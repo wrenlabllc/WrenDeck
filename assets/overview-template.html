@@ -45,6 +45,15 @@
            border-radius:16px; padding:16px; margin-top:10px; }
   .fee { display:flex; justify-content:space-between; gap:12px;
          font-size:.92rem; margin-bottom:12px; }
+  .fee-timeline { display:flex; align-items:center; gap:8px;
+                  margin:-4px 0 12px; font-size:.85rem; }
+  .fee-timeline .segments { display:flex; gap:3px; flex:1; }
+  .fee-timeline .seg { flex:1; height:6px; border-radius:999px;
+                       background:#e3edeb; }
+  .fee-timeline .seg.filled { background:var(--accent); }
+  .completed-row { display:flex; justify-content:space-between;
+                   align-items:center; gap:12px; padding:9px 0;
+                   border-top:1px solid var(--line); }
   .row { display:grid; grid-template-columns:1fr auto; gap:4px 12px;
          padding:9px 0; border-top:1px solid var(--line); }
   .capsule { grid-column:1 / -1; height:22px; border-radius:999px;
@@ -280,6 +289,8 @@ function pill(r) {
   if (r.benefit.status === "ended") return '<span class="pill">ended</span>';
   if (isExpired(r)) return '<span class="pill">expired</span>';
   if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
+  if (r.prog.state === "used" && r.prog.remaining_cents === 0)
+    return '<span class="pill">used</span>';
   if (r.prog.state === "pending")
     return '<span class="pill amber">credit pending</span>';
   if (r.prog.state === "unknown" || !r.prog.period_end)
@@ -287,6 +298,33 @@ function pill(r) {
   const d = daysLeft(r.prog.period_end);
   const cls = d <= 2 ? "pill red" : d <= 7 ? "pill amber" : "pill";
   return `<span class="${cls}">${d} days left</span>`;
+}
+/* Annual-fee timeline: slim 12-segment month-tick bar toward the
+   next fee. Renders whenever fee.next_expected is known; the
+   fee-year start is fee.last_charged, or 12 months before
+   next_expected when only that is known. One segment per month,
+   filled for each whole month elapsed. */
+function feeTimeline(card) {
+  const fee = card.fee || {};
+  if (!fee.next_expected) return "";
+  const end = parseIsoLocal(fee.next_expected);
+  let start;
+  if (fee.last_charged) {
+    start = parseIsoLocal(fee.last_charged);
+  } else {
+    start = new Date(end.getFullYear() - 1, end.getMonth(), end.getDate());
+  }
+  const today = parseIsoLocal(todayIso());
+  let months = (today.getFullYear() - start.getFullYear()) * 12
+    + (today.getMonth() - start.getMonth());
+  if (today.getDate() < start.getDate()) months -= 1;
+  const filled = Math.max(0, Math.min(12, months));
+  const segs = Array.from({ length: 12 }, (_, i) =>
+    `<span class="seg${i < filled ? " filled" : ""}"></span>`).join("");
+  return `<div class="fee-timeline" role="img"
+    aria-label="${filled} of 12 months toward next fee on ${esc(fee.next_expected)}">
+    <span class="segments">${segs}</span>
+    <span class="muted">next fee ${esc(fee.next_expected)}</span></div>`;
 }
 function benefitRow(r, showCard) {
   const pct = r.benefit.amount_cents
@@ -298,6 +336,17 @@ function benefitRow(r, showCard) {
     || r.benefit.status === "ended" || r.card.status === "archived"
     || isExpired(r);
   const cur = currencyOf(r);
+  // Fully used: collapse to one compact completed line — no capsule,
+  // no days-left/urgency pill; nothing is left to claim.
+  if (r.prog.state === "used" && r.prog.remaining_cents === 0) {
+    const notes = [r.card.status === "archived" ? "archived" : "",
+      r.benefit.status === "ended" ? "ended" : "",
+      !r.benefit.tracked ? "ignored" : "",
+      isExpired(r) ? "expired" : ""].filter(Boolean);
+    return `<div class="completed-row${greyed ? " greyed" : ""}">
+      <div>${label} <span class="muted">· fully used — ${money(r.prog.claimed_cents, cur)} of ${money(r.benefit.amount_cents, cur)} claimed${notes.length ? " · " + notes.join(" · ") : ""}</span></div>
+      <div><span class="pill">used</span></div></div>`;
+  }
   // Pending and unknown figures are estimates, never proven claims:
   // label them as such instead of rendering ordinary claimed/left.
   let amt, detail;
@@ -490,6 +539,7 @@ function render() {
           <div class="fee"><span>${harvested}</span>
           <span class="muted">Fee ${fee.amount_cents ? money(fee.amount_cents) : "—"} ·
           charged ${esc(fee.last_charged || "—")}</span></div>`
+          + feeTimeline(card)
           + cardRows.map((r) => benefitRow(r, false)).join("") + "</div>";
       }
     }

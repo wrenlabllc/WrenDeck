@@ -653,6 +653,112 @@ console.log("ok");
         assert out.strip() == "ok"
 
 
+def test_validator_requires_research_provenance():
+    # Removing source/researched_at/ttl_days everywhere must fail:
+    # definitions are untraceable without provenance.
+    bad = copy.deepcopy(LEDGER)
+    for prod in bad["products"]:
+        for field in ("source", "researched_at", "ttl_days"):
+            prod.pop(field, None)
+        for b in prod["benefits"]:
+            for field in ("source", "researched_at", "ttl_days"):
+                b.pop(field, None)
+    errors = validate_ledger.validate(bad)
+    assert any("product example-travel: source is required" in e for e in errors), errors
+    assert any("benefit example-travel/dining-credit: researched_at is required" in e
+               for e in errors), errors
+    # ttl_days alone may be omitted (documented 90-day default).
+    ok = copy.deepcopy(LEDGER)
+    for prod in ok["products"]:
+        prod.pop("ttl_days", None)
+        for b in prod["benefits"]:
+            b.pop("ttl_days", None)
+    assert validate_ledger.validate(ok) == []
+    # Invalid TTL / empty source / bad date are rejected.
+    ok["products"][0]["benefits"][0]["ttl_days"] = 0
+    ok["products"][0]["source"] = "  "
+    ok["products"][0]["researched_at"] = "not-a-date"
+    errors = validate_ledger.validate(ok)
+    assert any("ttl_days must be a positive integer" in e for e in errors), errors
+    assert any("source is required" in e for e in errors), errors
+    assert any("researched_at is required" in e for e in errors), errors
+    # Schema agrees: source + researched_at required at both levels.
+    schema = json.loads(
+        (ROOT / "references" / "ledger.schema.json").read_text(encoding="utf-8"))
+    for defn in ("product", "benefit"):
+        required = schema["$defs"][defn]["required"]
+        assert "source" in required and "researched_at" in required, (defn, required)
+
+
+def test_compute_excludes_transactions_after_as_of():
+    # A March 30 dining credit must not count in a Feb 15 snapshot,
+    # even though it falls inside the same quarterly period; neither
+    # may later eligible merchant spend.
+    txns = copy.deepcopy(FIXTURE["transactions"]) + [
+        {"account_ref": "sample-acct-1", "amount_cents": -3000,
+         "date": "2026-03-30", "description": "EXAMPLE DINING CREDIT",
+         "merchant": None, "status": "posted"},
+        {"account_ref": "sample-acct-1", "amount_cents": 99900,
+         "date": "2026-03-30", "description": "SAMPLE BISTRO",
+         "merchant": "Sample Bistro", "status": "posted"},
+    ]
+    result = compute_usage.compute(LEDGER, txns, date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["claimed_cents"] == 2000, dining
+    assert dining["remaining_cents"] == 3000, dining
+    assert dining["eligible_spend_cents"] == 4500, dining
+    # The same transactions do count once as-of reaches them.
+    result = compute_usage.compute(LEDGER, txns, date(2026, 3, 30))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["state"] == "used" and dining["remaining_cents"] == 0, dining
+
+
+def test_template_fee_timeline_and_used_collapse():
+    out = run_template_js("""
+todayOverride = "2026-07-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+// Fully used benefit expiring in 2 days: compact line, no capsule,
+// no days-left urgency.
+data.cards[0].progress[0] = { benefit_id: "dining-credit",
+  period_start: "2026-07-01", period_end: "2026-07-17",
+  claimed_cents: 5000, remaining_cents: 0, state: "used" };
+loadLedger(data);
+let html = $("content").innerHTML;
+// Fee charged 2026-01-15, next 2027-01-15: 6 whole months elapsed
+// by 2026-07-15, so 6 of 12 segments filled, next fee labeled.
+if (!html.includes('class="fee-timeline"'))
+  throw new Error("fee timeline missing: " + html);
+if ((html.match(/class="seg[ "]/g) || []).length !== 12)
+  throw new Error("expected 12 segments: " + html);
+if ((html.match(/class="seg filled"/g) || []).length !== 6)
+  throw new Error("expected 6 filled segments: " + html);
+if (!html.includes("next fee 2027-01-15"))
+  throw new Error("next fee date not labeled: " + html);
+if (!html.includes('aria-label="6 of 12 months toward next fee on 2027-01-15"'))
+  throw new Error("timeline aria label wrong: " + html);
+// Used benefit collapses: completed line, no capsule for it, no
+// days-left pill despite expiring in 2 days.
+if (!html.includes('class="completed-row"') || !html.includes("fully used"))
+  throw new Error("used benefit not collapsed: " + html);
+if (html.includes("days left"))
+  throw new Error("used benefit shows urgency: " + html);
+// Only the remaining benefits render capsules (lounge + rideshare).
+if ((html.match(/class="capsule"/g) || []).length !== 2)
+  throw new Error("used benefit still has a capsule: " + html);
+// Timeline also renders from next_expected alone (no last_charged).
+const data2 = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+delete data2.cards[0].fee.last_charged;
+loadLedger(data2);
+html = $("content").innerHTML;
+if (!html.includes('class="fee-timeline"')
+    || (html.match(/class="seg filled"/g) || []).length !== 6)
+  throw new Error("timeline from next_expected alone wrong: " + html);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
 def main():
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

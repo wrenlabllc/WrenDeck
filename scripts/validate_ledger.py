@@ -39,6 +39,22 @@ def validate(ledger):
     def err(msg):
         errors.append(msg)
 
+    def check_provenance(obj, label):
+        # Every definition (product and benefit) must be traceable and
+        # freshness-checkable: non-empty source + researched_at date
+        # are required; ttl_days may be omitted (documented default
+        # 90) but must be a positive integer when present.
+        if not isinstance(obj.get("source"), str) or not obj["source"].strip():
+            err(f"{label}: source is required (research provenance)")
+        if not is_date(obj.get("researched_at") or ""):
+            err(f"{label}: researched_at is required and must be an ISO date")
+        if obj.get("ttl_days") is not None and (
+            not isinstance(obj["ttl_days"], int)
+            or isinstance(obj["ttl_days"], bool)
+            or obj["ttl_days"] < 1
+        ):
+            err(f"{label}: ttl_days must be a positive integer")
+
     if not isinstance(ledger, dict):
         return ["ledger must be a JSON object"]
     for key in ("schema_version", "person", "products", "cards",
@@ -61,6 +77,7 @@ def validate(ledger):
         product_ids.add(pid)
         if not p.get("name"):
             err(f"product {pid}: name is required")
+        check_provenance(p, f"product {pid}")
         identity = p.get("identity")
         if not isinstance(identity, dict):
             err(f"product {pid}: identity object is required")
@@ -101,12 +118,7 @@ def validate(ledger):
                     "non-negative integer")
             if not isinstance(b.get("tracked"), bool):
                 err(f"benefit {pid}/{bid}: tracked must be a boolean")
-            if b.get("researched_at") is not None and not is_date(b["researched_at"]):
-                err(f"benefit {pid}/{bid}: researched_at must be an ISO date")
-            if b.get("ttl_days") is not None and (
-                not isinstance(b["ttl_days"], int) or b["ttl_days"] < 1
-            ):
-                err(f"benefit {pid}/{bid}: ttl_days must be a positive integer")
+            check_provenance(b, f"benefit {pid}/{bid}")
         benefit_ids[pid] = bids
 
     card_ids = set()

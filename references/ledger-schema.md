@@ -67,8 +67,13 @@ Key rules:
 - Ignored benefits (`tracked: false`) and untrackable benefits stay in
   the ledger so search can label them; they are excluded from totals
   and alerts.
-- Every definition carries `researched_at`, `source`, and `ttl_days`
-  (default 90). Expired TTL means re-research before computing.
+- Every definition — product-level and benefit-level alike — carries
+  a non-empty `source` and a valid `researched_at` date; both are
+  required, and the validator rejects a definition missing either, so
+  no accepted definition is untraceable or uncheckable for freshness.
+  `ttl_days` may be omitted, in which case the documented default of
+  90 applies; when present it must be a positive integer. Expired TTL
+  means re-research before computing.
 
 ## Versioning and migration
 
@@ -85,4 +90,10 @@ can be persisted) is likewise within version 1: existing ledgers
 with date strings remain valid unchanged. The optional progress
 `eligible_spend_cents` was also added within version 1: existing
 ledgers without it remain valid (absence means eligible spend was
-not computed, never zero).
+not computed, never zero). Requiring product/benefit `source` and
+`researched_at` in the schema and validator is likewise within
+version 1 (no version bump): the spec always required that
+provenance, so conforming ledgers are unchanged; a ledger missing it
+was already non-conforming and the agent migrates it in place by
+re-researching the definition and recording source + date, preserving
+tracked selections, alerts sent, and declined cards.

@@ -35,7 +35,15 @@ each platform renders the same content natively.
 - **Per card, expanded:** harvested-vs-fee capsule, fee line
   ("Fee $Y · charged Nov 6") with a slim 12-segment month-tick
   timeline toward the next fee, benefit rows, and fully-used benefits
-  collapsed to one line.
+  collapsed to one line. The timeline renders whenever the next fee
+  date is known (`fee.next_expected`; the fee-year start is
+  `fee.last_charged`, or 12 months before `next_expected` when only
+  that is known): one segment per month of the fee year, filled for
+  each whole month elapsed toward the next fee, with the next-fee
+  date labeled. A fully-used benefit (`state: "used"`, zero
+  remaining) renders as a single compact completed line — name,
+  claimed amount, "used" label — with no capsule row and no
+  days-left or urgency pill, since nothing is left to claim.
 - **Capsule bars:** thick gradient capsule per benefit; remaining
   amount in white at the end of the fill, label outside (dark text
   on the pale track) when the fill is too short — never white text

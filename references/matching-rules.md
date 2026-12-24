@@ -18,6 +18,11 @@ Jun 15 – Jun 14). If the card has no `anniversary_date`, the period is
 unsupported: report the benefit `unknown` with no period dates rather
 than substituting calendar boundaries.
 
+Computation is as of a date (`--as-of`, default today): only
+transactions dated on or before that date count, even when a later
+transaction falls inside the same benefit period. A historical
+snapshot must never incorporate future credits or eligible spend.
+
 ## Claimed amount, in priority order
 
 1. **Issuer-labeled statement credits (primary).** Negative
