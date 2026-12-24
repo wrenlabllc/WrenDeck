@@ -1,0 +1,11 @@
+# Personal ledgers and financial data — never commit
+ledger.json
+*-ledger.json
+!assets/sample-ledger.json
+transactions*.json
+accounts*.json
+alerts-sent.json
+
+__pycache__/
+*.pyc
+.DS_Store

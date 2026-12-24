@@ -1,0 +1,773 @@
+#!/usr/bin/env python3
+"""WrenDeck tests — plain asserts, stdlib only.
+
+Run: python3 tests/run_tests.py   (also collectable by pytest)
+"""
+import copy
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+from datetime import date
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+compute_usage = load_module("compute_usage", ROOT / "scripts" / "compute_usage.py")
+validate_ledger = load_module("validate_ledger", ROOT / "scripts" / "validate_ledger.py")
+
+LEDGER = json.loads((ROOT / "assets" / "sample-ledger.json").read_text(encoding="utf-8"))
+FIXTURE = json.loads(
+    (ROOT / "tests" / "fixtures" / "transactions.json").read_text(encoding="utf-8"))
+EXPECTED = json.loads(
+    (ROOT / "tests" / "fixtures" / "expected-overview.json").read_text(encoding="utf-8"))
+
+
+def test_sample_ledger_valid():
+    assert validate_ledger.validate(LEDGER) == []
+
+
+def test_validator_catches_bad_ledger():
+    bad = copy.deepcopy(LEDGER)
+    bad["cards"][0]["last_four"] = "42"
+    bad["products"][0]["benefits"][0]["period"] = "weekly"
+    bad["cards"][0]["product_id"] = "nope"
+    errors = validate_ledger.validate(bad)
+    assert len(errors) >= 3, errors
+
+
+def test_compute_usage_matches_expected():
+    result = compute_usage.compute(
+        LEDGER, FIXTURE["transactions"], date.fromisoformat(EXPECTED["as_of"]))
+    assert result["headline"] == EXPECTED["headline"], result["headline"]
+    assert result["expiring_by_date"] == EXPECTED["expiring_by_date"]
+    for card in result["cards"]:
+        for benefit in card["benefits"]:
+            key = f"{card['card_id']}/{benefit['benefit_id']}"
+            want = EXPECTED["benefits"][key]
+            for field, value in want.items():
+                assert benefit[field] == value, (key, field, benefit[field], value)
+
+
+def test_refund_and_pending_do_not_count():
+    # Fixture has a merchant refund and a pending labeled credit; dining
+    # claimed must come only from the posted labeled credit.
+    result = compute_usage.compute(LEDGER, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = result["cards"][0]["benefits"][0]
+    assert dining["claimed_cents"] == 2000
+    assert len(dining["evidence"]) == 1
+
+
+def test_period_bounds():
+    assert compute_usage.period_bounds("quarterly", date(2026, 2, 15)) == (
+        date(2026, 1, 1), date(2026, 3, 31))
+    assert compute_usage.period_bounds("semiannual", date(2026, 8, 1)) == (
+        date(2026, 7, 1), date(2026, 12, 31))
+    assert compute_usage.period_bounds("monthly", date(2026, 2, 15)) == (
+        date(2026, 2, 1), date(2026, 2, 28))
+
+
+def benefit_of(result, card_id, benefit_id):
+    card = next(c for c in result["cards"] if c["card_id"] == card_id)
+    return next(b for b in card["benefits"] if b["benefit_id"] == benefit_id)
+
+
+def test_ended_benefit_excluded_from_totals():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["products"][0]["benefits"][0]["status"] = "ended"  # dining
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["status"] == "ended"  # retained for history
+    assert "2026-03-31" not in result["expiring_by_date"]
+    assert result["headline"] == {
+        "amount_cents": 6000, "by": "2026-12-31", "currency": "USD"}
+
+
+def test_anniversary_reset_uses_anchor():
+    assert compute_usage.period_bounds(
+        "annual", date(2026, 2, 15), reset="anniversary",
+        anchor=date(2025, 6, 15)) == (date(2025, 6, 15), date(2026, 6, 14))
+    assert compute_usage.period_bounds(
+        "quarterly", date(2026, 2, 15), reset="anniversary",
+        anchor=date(2025, 6, 15)) == (date(2025, 12, 15), date(2026, 3, 14))
+    # No anchor: unsupported, never calendar boundaries.
+    assert compute_usage.period_bounds(
+        "annual", date(2026, 2, 15), reset="anniversary") == (None, None)
+
+    ledger = copy.deepcopy(LEDGER)
+    ledger["products"][1]["benefits"][0]["reset"] = "anniversary"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "unknown"
+    assert airline["period_start"] is None and airline["period_end"] is None
+    assert "2026-12-31" not in result["expiring_by_date"]
+
+    ledger["cards"][1]["anniversary_date"] = "2025-06-15"
+    ledger["cards"][1]["history_start"] = "2025-01-01"  # covers the period
+    assert validate_ledger.validate(ledger) == []
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert (airline["period_start"], airline["period_end"]) == (
+        "2025-06-15", "2026-06-14")
+    assert result["expiring_by_date"]["2026-06-14"] == 6000
+
+
+def test_spend_threshold_gates_merchant_fallback():
+    ledger = copy.deepcopy(LEDGER)
+    benefit = ledger["products"][1]["benefits"][0]  # $100 airline credit
+    benefit["amount_cents"] = 5000
+    benefit["spend_threshold_cents"] = 100000  # requires $1,000 spend
+    txns = [{"account_ref": "sample-acct-2", "amount_cents": 5000,
+             "date": "2026-02-09", "description": "SAMPLE AIRLINES",
+             "merchant": "Sample Airlines", "status": "posted"}]
+    result = compute_usage.compute(ledger, txns, date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "unused"
+    assert airline["claimed_cents"] == 0
+    assert airline["remaining_cents"] == 5000
+    assert airline["eligible_spend_cents"] == 5000
+    assert result["expiring_by_date"]["2026-12-31"] == 5000
+
+    txns[0]["amount_cents"] = 100000  # threshold met
+    result = compute_usage.compute(ledger, txns, date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "pending"
+    assert airline["claimed_cents"] == 5000
+    assert airline["remaining_cents"] == 0
+
+
+def test_partial_history_stays_unknown_with_evidence():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["cards"][0]["history_start"] = "2026-02-01"  # quarter began Jan 1
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["state"] == "unknown"
+    assert dining["claimed_cents"] == 2000  # observed floor, not exact
+    assert "2026-03-31" not in result["expiring_by_date"]
+
+
+def test_validator_requires_progress_array():
+    bad = copy.deepcopy(LEDGER)
+    del bad["cards"][0]["progress"]
+    errors = validate_ledger.validate(bad)
+    assert any("progress is required" in e for e in errors), errors
+    bad["cards"][0]["progress"] = {}
+    errors = validate_ledger.validate(bad)
+    assert any("progress is required" in e for e in errors), errors
+
+
+def test_platform_adapters_never_fall_back_to_external_ledger_storage():
+    # Forbidden data path: no adapter may instruct uploading the ledger
+    # to Drive/email/a server; agent-local or report unavailable.
+    for name in ("gemini-agent", "chatgpt-dot", "muse"):
+        text = (ROOT / "references" / "platforms" / f"{name}.md").read_text(
+            encoding="utf-8")
+        assert "agent-local" in text, name
+        assert "private\n  Drive" not in text and "Drive file" not in text, name
+    gemini = (ROOT / "references" / "platforms" / "gemini-agent.md").read_text(
+        encoding="utf-8")
+    assert "durable tracking is unavailable" in gemini
+
+
+def test_unknown_progress_null_period_dates_persist():
+    ledger = copy.deepcopy(LEDGER)
+    prog = ledger["cards"][0]["progress"][0]
+    prog.update(period_start=None, period_end=None, state="unknown")
+    assert validate_ledger.validate(ledger) == []
+    # Null dates with a known state, or only one null, are invalid.
+    prog["state"] = "partial"
+    assert validate_ledger.validate(ledger)
+    prog.update(state="unknown", period_end="2026-03-31")
+    assert validate_ledger.validate(ledger)
+    # Schema agrees: nulls allowed, conditional on unknown.
+    schema = json.loads((ROOT / "references" / "ledger.schema.json").read_text(
+        encoding="utf-8"))
+    progress = schema["$defs"]["progress"]
+    assert progress["properties"]["period_start"]["type"] == ["string", "null"]
+    assert progress["allOf"], "schema must condition null dates on unknown"
+
+
+def test_missing_connector_mapping_is_unknown_not_unused():
+    ledger = copy.deepcopy(LEDGER)
+    del ledger["cards"][0]["connector_account_ref"]
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["state"] == "unknown"
+    assert dining["claimed_cents"] == 0
+    assert "2026-03-31" not in result["expiring_by_date"]
+    # The mapped card still computes exactly.
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "pending" and airline["remaining_cents"] == 6000
+
+
+def test_mixed_currencies_grouped_never_summed():
+    ledger = copy.deepcopy(LEDGER)
+    # Dining becomes EUR 50 quarterly; airline stays USD.
+    ledger["products"][0]["benefits"][0]["currency"] = "EUR"
+    result = compute_usage.compute(ledger, [], date(2026, 2, 15))
+    assert result["expiring_by_currency_and_date"] == {
+        "EUR": {"2026-03-31": 5000},
+        "USD": {"2026-02-28": 1500, "2026-12-31": 10000}}
+    assert result["headlines_by_currency"]["EUR"] == {
+        "amount_cents": 5000, "by": "2026-03-31", "currency": "EUR"}
+    # No combined legacy total across currencies.
+    assert result["expiring_by_date"] == {} and result["headline"] is None
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["currency"] == "EUR"
+    # Single currency keeps the legacy shape.
+    result = compute_usage.compute(LEDGER, [], date(2026, 2, 15))
+    assert result["expiring_by_date"] == {
+        "2026-02-28": 1500, "2026-03-31": 5000, "2026-12-31": 10000}
+    assert result["headline"]["currency"] == "USD"
+
+
+def test_archived_card_excluded_from_active_totals():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["cards"][0]["status"] = "archived"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["remaining_cents"] == 3000  # history retained
+    card = next(c for c in result["cards"] if c["card_id"] == "card-example-4242")
+    assert card["status"] == "archived"
+    assert "2026-03-31" not in result["expiring_by_date"]
+    assert result["headline"] == {
+        "amount_cents": 6000, "by": "2026-12-31", "currency": "USD"}
+
+
+def run_template_js(extra, tz="Australia/Sydney"):
+    """Run the template's script under Node with a minimal DOM stub."""
+    if not shutil.which("node"):
+        return None
+    html = (ROOT / "assets" / "overview-template.html").read_text(encoding="utf-8")
+    script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
+    stub = """
+const __els = {};
+globalThis.window = globalThis;
+globalThis.document = {
+  getElementById: (id) => __els[id] ??= { textContent: "", innerHTML: "",
+    hidden: false, addEventListener() {}, setAttribute() {} },
+  querySelectorAll: () => [],
+};
+"""
+    proc = subprocess.run(
+        ["node"], input=stub + script + "\n" + extra,
+        capture_output=True, text=True,
+        env={**os.environ, "TZ": tz}, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def test_template_sample_provenance():
+    out = run_template_js("""
+for (const p of SAMPLE_LEDGER.products) {
+  if (!p.source?.startsWith("https://example.com/")) throw new Error("product source");
+  for (const b of p.benefits) {
+    if (!b.source?.startsWith("https://example.com/")) throw new Error(b.id + " source");
+    if (!b.researched_at || b.ttl_days !== 90) throw new Error(b.id + " research meta");
+  }
+}
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_untrackable_without_progress_stays_visible():
+    out = run_template_js("""
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.cards[0].progress = data.cards[0].progress
+  .filter((p) => p.benefit_id !== "rideshare-cash");
+loadLedger(data);
+const row = rows().find((r) => r.benefit.id === "rideshare-cash");
+if (!row) throw new Error("untrackable row vanished");
+if (!benefitRow(row, false).includes("can't track")) throw new Error("unlabeled");
+if (!$("footer").textContent.includes("Rideshare cash"))
+  throw new Error("missing from honesty footer: " + $("footer").textContent);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_ended_and_pending_unknown_labels():
+    out = run_template_js("""
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits[0].status = "ended";
+data.cards[0].progress[0].state = "pending";
+loadLedger(data);
+const dining = rows().find((r) => r.benefit.id === "dining-credit");
+if (isLive(dining)) throw new Error("ended benefit is live");
+if (!benefitRow(dining, false).includes("ended")) throw new Error("no ended label");
+if (!benefitRow(dining, false).includes("credit not posted"))
+  throw new Error("pending not qualified");
+const rideshare = rows().find((r) => r.benefit.id === "rideshare-cash");
+const html = benefitRow(rideshare, false);
+if (!html.includes("unknown") || html.includes(" claimed"))
+  throw new Error("unknown rendered as proven: " + html);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_frame_end_calendar_dates():
+    # East of UTC, early morning: the frame end must still be the
+    # calendar last day, and a benefit expiring that day is included.
+    out = run_template_js("""
+const end = frameEndIso("month", new Date(2026, 1, 15, 8, 0));
+if (end !== "2026-02-28") throw new Error("frame end " + end);
+if (!("2026-02-28" <= end)) throw new Error("last-day expiry excluded");
+if (frameEndIso("quarter", new Date(2026, 1, 15, 8, 0)) !== "2026-03-31")
+  throw new Error("quarter end");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_archived_card_and_currency_formatting():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits[0].currency = "EUR";
+loadLedger(data);
+const dining = rows().find((r) => r.benefit.id === "dining-credit");
+if (!benefitRow(dining, false).includes("€30"))
+  throw new Error("EUR not formatted in its currency: " + benefitRow(dining, false));
+if (!$("headline").textContent.includes("€30"))
+  throw new Error("headline currency: " + $("headline").textContent);
+data.cards[0].status = "archived";
+loadLedger(data);
+if (isLive(dining)) throw new Error("archived card benefit is live");
+if (!benefitRow(dining, false).includes("archived"))
+  throw new Error("no archived label");
+if ($("headline").textContent.includes("€"))
+  throw new Error("archived value in headline: " + $("headline").textContent);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_checklist_toggle_persists_selection_only():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = {};
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+// Second card of the same product: selection is per product.
+const card2 = JSON.parse(JSON.stringify(data.cards[0]));
+card2.id = "card-example-9876"; card2.last_four = "9876";
+data.cards.push(card2);
+loadLedger(data);
+tab = "track"; render();
+const html = $("content").innerHTML;
+if (!html.includes('data-track="example-travel|dining-credit" checked'))
+  throw new Error("tracked benefit not checked: " + html);
+if (!html.includes('data-track="example-travel|lounge-credit">'))
+  throw new Error("ignored benefit should render unchecked");
+if (!html.includes('data-track="example-travel|rideshare-cash" disabled')
+    || !html.includes("can't track"))
+  throw new Error("untrackable not labeled non-toggleable");
+if (!$("headline").textContent.includes("$60"))
+  throw new Error("two cards headline: " + $("headline").textContent);
+// Toggle off: both cards' dining leaves totals immediately.
+setTracked("example-travel", "dining-credit", false);
+if (rows().some((r) => r.benefit.id === "dining-credit" && isLive(r)))
+  throw new Error("ignored dining still live on some card");
+if ($("headline").textContent !== "$0")
+  throw new Error("headline after ignore: " + $("headline").textContent);
+// Only the selection map persisted — no ledger/financial data.
+const saved = JSON.parse(store["wrendeck-selection"]);
+if (saved["example-travel"]["dining-credit"] !== false
+    || saved["example-travel"]["lounge-credit"] !== false
+    || "rideshare-cash" in saved["example-travel"]
+    || JSON.stringify(saved).includes("4242"))
+  throw new Error("persisted selection wrong: " + JSON.stringify(saved));
+// Stored selection re-applies on a fresh load.
+const fresh = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+loadLedger(fresh);
+if (fresh.products[0].benefits[0].tracked !== false)
+  throw new Error("stored selection not re-applied");
+// Host hook receives the selection map instead of localStorage.
+let hooked = null;
+window.WrenDeckPersist = (sel) => { hooked = sel; };
+setTracked("example-travel", "dining-credit", true);
+if (hooked?.["example-travel"]?.["dining-credit"] !== true)
+  throw new Error("host hook not called with selection");
+if (!$("headline").textContent.includes("$30"))
+  throw new Error("headline after re-track: " + $("headline").textContent);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_expired_progress_excluded_but_retained():
+    out = run_template_js("""
+todayOverride = "2026-12-01";  // sample dining period ended 2026-03-31
+loadLedger(JSON.parse(JSON.stringify(SAMPLE_LEDGER)));
+const dining = rows().find((r) => r.benefit.id === "dining-credit");
+if (!isExpired(dining) || isLive(dining))
+  throw new Error("expired dining still live");
+if ($("headline").textContent.includes("$30"))
+  throw new Error("expired value in headline: " + $("headline").textContent);
+const overview = $("content").innerHTML;
+if (!overview.includes("Dining credit") || !overview.includes("expired"))
+  throw new Error("expired row not retained/labeled in Overview");
+tab = "todo"; frame = "month"; render();
+const todo = $("content").innerHTML;
+if (todo.includes("Dining credit") || /-[0-9]+ days/.test(todo))
+  throw new Error("expired row in To do: " + todo);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_empty_benefits_card_stays_visible():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products.push({ id: "plain-debit", name: "Example Plain Card",
+  identity: { issuing_bank: { name: "Example Bank" }, aliases: [] },
+  source: "https://example.com/plain", researched_at: "2026-01-05",
+  ttl_days: 90, benefits: [] });
+data.cards.push({ id: "card-plain-1111", product_id: "plain-debit",
+  last_four: "1111", account_type: "credit", history_start: "2026-01-01",
+  harvested_cents: 0, progress: [] });
+loadLedger(data);
+const html = $("content").innerHTML;
+if (!html.includes("Example Plain Card") || !html.includes("1111")
+    || !html.includes("no trackable benefits"))
+  throw new Error("empty-benefits card vanished: " + html);
+tab = "track"; render();
+if (!$("content").innerHTML.includes("No trackable benefits"))
+  throw new Error("empty product missing from checklist");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_issuer_filter_scopes_headline_and_todo():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits = data.products[0].benefits.slice(0, 1);
+data.cards[0].progress = data.cards[0].progress.slice(0, 1);
+// Other issuer, same expiry date, $40 remaining vs Example Bank $30.
+const other = JSON.parse(JSON.stringify(data.products[0]));
+other.id = "other-travel"; other.name = "Other Travel Card";
+other.identity.issuing_bank.name = "Other Example Bank";
+other.benefits[0].id = "other-dining";
+data.products.push(other);
+const card2 = JSON.parse(JSON.stringify(data.cards[0]));
+card2.id = "card-other-5555"; card2.product_id = "other-travel";
+card2.last_four = "5555";
+card2.progress[0].benefit_id = "other-dining";
+card2.progress[0].claimed_cents = 1000;
+card2.progress[0].remaining_cents = 4000;
+data.cards.push(card2);
+loadLedger(data);
+if (!$("headline").textContent.includes("$70"))
+  throw new Error("unfiltered headline: " + $("headline").textContent);
+issuer = "Other Example Bank"; render();
+if (!$("headline").textContent.includes("$40")
+    || $("headline").textContent.includes("$70"))
+  throw new Error("issuer headline: " + $("headline").textContent);
+tab = "todo"; frame = "quarter"; render();
+const todo = $("content").innerHTML;
+if (!todo.includes("$40") || todo.includes("Example Travel Rewards"))
+  throw new Error("issuer To do not scoped: " + todo);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_round4_host_threshold_footer_capsule():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = { "wrendeck-selection": JSON.stringify(
+  { "example-travel": { "dining-credit": false } }) };
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+// Host hook present: stale fallback must not override host ledger.
+window.WrenDeckPersist = () => {};
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits[0].spend_threshold_cents = 100000;
+data.cards[0].progress[0].eligible_spend_cents = 5000;
+data.cards[0].harvested_partial = true;
+data.cards[0].history_start = "2026-02-07";
+loadLedger(data);
+if (data.products[0].benefits[0].tracked !== true)
+  throw new Error("stale fallback overrode host-persisted selection");
+let html = $("content").innerHTML;
+if (!html.includes("requires $1,000 eligible spend")
+    || !html.includes("$50 spent so far"))
+  throw new Error("threshold progress not shown: " + html);
+// Dining is 60% remaining: label inside at fill end, not right edge.
+if (!html.includes('class="amt in" style="left:calc(60% - 10px)"'))
+  throw new Error("capsule label not at fill end: " + html);
+if (!$("footer").textContent.includes("history from 2026-02-07 (partial)"))
+  throw new Error("partial history_start missing: " + $("footer").textContent);
+// Eligible spend absent: requirement shown, honestly not computed.
+delete data.cards[0].progress[0].eligible_spend_cents;
+data.cards[0].progress[0].remaining_cents = 500;  // 10% fill
+render();
+html = $("content").innerHTML;
+if (!html.includes("eligible spend not computed"))
+  throw new Error("absent eligible spend not labeled: " + html);
+// Short fill: label outside with dark-text class.
+if (!html.includes('class="amt out" style="left:calc(10% + 10px)"'))
+  throw new Error("short-fill label not outside: " + html);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_validator_eligible_spend_cents():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["cards"][0]["progress"][0]["eligible_spend_cents"] = 5000
+    assert validate_ledger.validate(ledger) == []
+    ledger["cards"][0]["progress"][0]["eligible_spend_cents"] = -1
+    assert any("eligible_spend_cents" in e
+               for e in validate_ledger.validate(ledger))
+
+
+def test_eligible_spend_omitted_when_uncomputable():
+    # No connector mapping: unknown, and eligible spend absent (not 0),
+    # so persisting the result keeps "not computed" distinct.
+    ledger = copy.deepcopy(LEDGER)
+    del ledger["cards"][0]["connector_account_ref"]
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["state"] == "unknown"
+    assert "eligible_spend_cents" not in dining, dining
+    # Anniversary reset without an anchor: likewise omitted.
+    ledger = copy.deepcopy(LEDGER)
+    ledger["products"][1]["benefits"][0]["reset"] = "anniversary"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "unknown"
+    assert "eligible_spend_cents" not in airline, airline
+    # Mapped, computable benefits still report a numeric value.
+    result = compute_usage.compute(LEDGER, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert isinstance(dining["eligible_spend_cents"], int)
+
+
+def test_validator_requires_benefits_array():
+    bad = copy.deepcopy(LEDGER)
+    del bad["products"][0]["benefits"]
+    # The card's progress references now-dangling benefits too; the
+    # missing-array error itself must be present.
+    errors = validate_ledger.validate(bad)
+    assert any("benefits is required" in e for e in errors), errors
+    bad["products"][0]["benefits"] = {}
+    errors = validate_ledger.validate(bad)
+    assert any("benefits is required" in e for e in errors), errors
+    # Explicit [] (no trackable benefits) stays valid.
+    ok = copy.deepcopy(LEDGER)
+    ok["products"][0]["benefits"] = []
+    ok["cards"][0]["progress"] = []
+    assert validate_ledger.validate(ok) == []
+
+
+def test_template_round5_harvested_search_wallet_stack():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = {};
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+// Harvested absent: labeled uncomputed, never $0 (dining evidence
+// still shows a $20 credit).
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+delete data.cards[0].harvested_cents;
+loadLedger(data);
+let html = $("content").innerHTML;
+if (!html.includes("Harvested not computed") || html.includes("Harvested $0"))
+  throw new Error("absent harvested rendered as zero: " + html);
+// Checklist search shares Overview semantics: merchant, last four,
+// multiword.
+tab = "track";
+for (const q of ["Sample Bistro", "4242", "dining bistro", "example 4242"]) {
+  query = q; render();
+  if (!$("content").innerHTML.includes('data-track="example-travel|dining-credit"'))
+    throw new Error("checklist search missed for " + q + ": " + $("content").innerHTML);
+}
+query = "sample lounge"; render();  // words split across benefits: no match
+if ($("content").innerHTML.includes("data-track="))
+  throw new Error("multiword search matched across benefits");
+query = ""; tab = "overview";
+// Wallet stack: second card expires sooner, so it starts expanded
+// and the first starts collapsed (compact face, no panel).
+const two = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+const card2 = JSON.parse(JSON.stringify(two.cards[0]));
+card2.id = "card-example-9876"; card2.last_four = "9876";
+card2.progress[0].period_end = "2026-02-28";  // sooner than 2026-03-31
+two.cards.push(card2);
+expandedChoice = null;
+loadLedger(two);
+html = $("content").innerHTML;
+if (!html.includes('data-expand="card-example-4242"')
+    || !html.includes('aria-expanded="false">Expand'))
+  throw new Error("later-expiring card not collapsed: " + html);
+if (!html.includes('aria-expanded="true">Collapse'))
+  throw new Error("soonest-expiring card not expanded: " + html);
+if ((html.match(/class="panel"/g) || []).length !== 1)
+  throw new Error("expected exactly one expanded panel: " + html);
+// Expanding the collapsed card persists the choice across renders.
+setExpanded("card-example-4242", true);
+html = $("content").innerHTML;
+if ((html.match(/class="panel"/g) || []).length !== 2)
+  throw new Error("expanded choice not preserved: " + html);
+const saved = JSON.parse(store["wrendeck-expanded"]);
+if (saved["card-example-4242"] !== true)
+  throw new Error("expansion choice not persisted: " + JSON.stringify(saved));
+render();
+if (($("content").innerHTML.match(/class="panel"/g) || []).length !== 2)
+  throw new Error("expansion lost on re-render");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_validator_requires_research_provenance():
+    # Removing source/researched_at/ttl_days everywhere must fail:
+    # definitions are untraceable without provenance.
+    bad = copy.deepcopy(LEDGER)
+    for prod in bad["products"]:
+        for field in ("source", "researched_at", "ttl_days"):
+            prod.pop(field, None)
+        for b in prod["benefits"]:
+            for field in ("source", "researched_at", "ttl_days"):
+                b.pop(field, None)
+    errors = validate_ledger.validate(bad)
+    assert any("product example-travel: source is required" in e for e in errors), errors
+    assert any("benefit example-travel/dining-credit: researched_at is required" in e
+               for e in errors), errors
+    # ttl_days alone may be omitted (documented 90-day default).
+    ok = copy.deepcopy(LEDGER)
+    for prod in ok["products"]:
+        prod.pop("ttl_days", None)
+        for b in prod["benefits"]:
+            b.pop("ttl_days", None)
+    assert validate_ledger.validate(ok) == []
+    # Invalid TTL / empty source / bad date are rejected.
+    ok["products"][0]["benefits"][0]["ttl_days"] = 0
+    ok["products"][0]["source"] = "  "
+    ok["products"][0]["researched_at"] = "not-a-date"
+    errors = validate_ledger.validate(ok)
+    assert any("ttl_days must be a positive integer" in e for e in errors), errors
+    assert any("source is required" in e for e in errors), errors
+    assert any("researched_at is required" in e for e in errors), errors
+    # Schema agrees: source + researched_at required at both levels.
+    schema = json.loads(
+        (ROOT / "references" / "ledger.schema.json").read_text(encoding="utf-8"))
+    for defn in ("product", "benefit"):
+        required = schema["$defs"][defn]["required"]
+        assert "source" in required and "researched_at" in required, (defn, required)
+
+
+def test_compute_excludes_transactions_after_as_of():
+    # A March 30 dining credit must not count in a Feb 15 snapshot,
+    # even though it falls inside the same quarterly period; neither
+    # may later eligible merchant spend.
+    txns = copy.deepcopy(FIXTURE["transactions"]) + [
+        {"account_ref": "sample-acct-1", "amount_cents": -3000,
+         "date": "2026-03-30", "description": "EXAMPLE DINING CREDIT",
+         "merchant": None, "status": "posted"},
+        {"account_ref": "sample-acct-1", "amount_cents": 99900,
+         "date": "2026-03-30", "description": "SAMPLE BISTRO",
+         "merchant": "Sample Bistro", "status": "posted"},
+    ]
+    result = compute_usage.compute(LEDGER, txns, date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["claimed_cents"] == 2000, dining
+    assert dining["remaining_cents"] == 3000, dining
+    assert dining["eligible_spend_cents"] == 4500, dining
+    # The same transactions do count once as-of reaches them.
+    result = compute_usage.compute(LEDGER, txns, date(2026, 3, 30))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["state"] == "used" and dining["remaining_cents"] == 0, dining
+
+
+def test_template_fee_timeline_and_used_collapse():
+    out = run_template_js("""
+todayOverride = "2026-07-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+// Fully used benefit expiring in 2 days: compact line, no capsule,
+// no days-left urgency.
+data.cards[0].progress[0] = { benefit_id: "dining-credit",
+  period_start: "2026-07-01", period_end: "2026-07-17",
+  claimed_cents: 5000, remaining_cents: 0, state: "used" };
+loadLedger(data);
+let html = $("content").innerHTML;
+// Fee charged 2026-01-15, next 2027-01-15: 6 whole months elapsed
+// by 2026-07-15, so 6 of 12 segments filled, next fee labeled.
+if (!html.includes('class="fee-timeline"'))
+  throw new Error("fee timeline missing: " + html);
+if ((html.match(/class="seg[ "]/g) || []).length !== 12)
+  throw new Error("expected 12 segments: " + html);
+if ((html.match(/class="seg filled"/g) || []).length !== 6)
+  throw new Error("expected 6 filled segments: " + html);
+if (!html.includes("next fee 2027-01-15"))
+  throw new Error("next fee date not labeled: " + html);
+if (!html.includes('aria-label="6 of 12 months toward next fee on 2027-01-15"'))
+  throw new Error("timeline aria label wrong: " + html);
+// Used benefit collapses: completed line, no capsule for it, no
+// days-left pill despite expiring in 2 days.
+if (!html.includes('class="completed-row"') || !html.includes("fully used"))
+  throw new Error("used benefit not collapsed: " + html);
+if (html.includes("days left"))
+  throw new Error("used benefit shows urgency: " + html);
+// Only the remaining benefits render capsules (lounge + rideshare).
+if ((html.match(/class="capsule"/g) || []).length !== 2)
+  throw new Error("used benefit still has a capsule: " + html);
+// Timeline also renders from next_expected alone (no last_charged).
+const data2 = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+delete data2.cards[0].fee.last_charged;
+loadLedger(data2);
+html = $("content").innerHTML;
+if (!html.includes('class="fee-timeline"')
+    || (html.match(/class="seg filled"/g) || []).length !== 6)
+  throw new Error("timeline from next_expected alone wrong: " + html);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def main():
+    tests = [(name, fn) for name, fn in sorted(globals().items())
+             if name.startswith("test_") and callable(fn)]
+    for name, fn in tests:
+        fn()
+        print(f"PASS {name}")
+    print(f"{len(tests)} tests passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WrenDeck — Card Benefits</title>
+<style>
+  :root { --accent:#006D77; --ink:#14201f; --muted:#5b6b69; --bg:#f4f7f6;
+          --card:#ffffff; --line:#dde6e4; --amber:#b45309; --red:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,sans-serif;
+         background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 48px; }
+  .hero { background:var(--accent); color:#fff; border-radius:18px;
+          padding:22px; }
+  .wordmark { font-weight:700; letter-spacing:.02em; opacity:.92; }
+  .headline { font-size:2rem; font-weight:750; margin:8px 0 2px; }
+  .sub { opacity:.88; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
+  .toolbar input { flex:1 1 200px; padding:9px 12px; border:1px solid var(--line);
+                   border-radius:10px; font-size:1rem; }
+  .chip, .tab { border:1px solid var(--line); background:var(--card);
+                border-radius:999px; padding:7px 13px; cursor:pointer;
+                font-size:.9rem; }
+  .chip[aria-pressed="true"], .tab[aria-selected="true"] {
+    background:var(--accent); color:#fff; border-color:var(--accent); }
+  .tabs { display:flex; gap:8px; margin:4px 0 14px; }
+  .product { margin:20px 0 8px; display:flex; justify-content:space-between;
+             align-items:baseline; }
+  .product h2 { font-size:1.05rem; margin:0; }
+  .product .bank, .muted { color:var(--muted); font-size:.88rem; }
+  .cardface { background:linear-gradient(135deg,#006D77,#004c54); color:#fff;
+              border-radius:16px; padding:18px; margin-top:10px;
+              aspect-ratio:1.586; display:flex; flex-direction:column;
+              justify-content:space-between; max-height:230px; }
+  .cardface .num { letter-spacing:.14em; font-size:1.05rem; }
+  /* Wallet stack: collapsed cards tuck behind as compact faces. */
+  .cardface.collapsed { aspect-ratio:auto; max-height:none;
+    padding:12px 18px; margin-top:6px; gap:4px; }
+  .cardface .expand { align-self:flex-start; background:transparent;
+    color:#fff; border:1px solid rgba(255,255,255,.65);
+    border-radius:999px; padding:4px 12px; cursor:pointer;
+    font-size:.85rem; }
+  .panel { background:var(--card); border:1px solid var(--line);
+           border-radius:16px; padding:16px; margin-top:10px; }
+  .fee { display:flex; justify-content:space-between; gap:12px;
+         font-size:.92rem; margin-bottom:12px; }
+  .fee-timeline { display:flex; align-items:center; gap:8px;
+                  margin:-4px 0 12px; font-size:.85rem; }
+  .fee-timeline .segments { display:flex; gap:3px; flex:1; }
+  .fee-timeline .seg { flex:1; height:6px; border-radius:999px;
+                       background:#e3edeb; }
+  .fee-timeline .seg.filled { background:var(--accent); }
+  .completed-row { display:flex; justify-content:space-between;
+                   align-items:center; gap:12px; padding:9px 0;
+                   border-top:1px solid var(--line); }
+  .row { display:grid; grid-template-columns:1fr auto; gap:4px 12px;
+         padding:9px 0; border-top:1px solid var(--line); }
+  .capsule { grid-column:1 / -1; height:22px; border-radius:999px;
+             background:#e3edeb; position:relative; overflow:hidden; }
+  .capsule .fill { height:100%; border-radius:999px;
+    background:linear-gradient(90deg,#0a8a96,var(--accent)); }
+  .capsule .amt { position:absolute; top:2px; white-space:nowrap;
+                  font-size:.82rem; font-weight:650; }
+  /* Label sits at the end of the fill (white on the gradient); when
+     the fill is too short it goes outside, dark on the pale track —
+     never white on the unfilled background. */
+  .capsule .amt.in { color:#fff; transform:translateX(-100%); }
+  .capsule .amt.out { color:var(--ink); }
+  .pill { border-radius:999px; padding:2px 9px; font-size:.78rem;
+          background:#eef3f2; color:var(--muted); white-space:nowrap; }
+  .pill.amber { background:#fef3c7; color:var(--amber); }
+  .pill.red { background:#fee2e2; color:var(--red); }
+  .greyed { opacity:.55; }
+  .checkrow { display:flex; align-items:center; gap:10px; padding:9px 0;
+              border-top:1px solid var(--line); }
+  .checkrow input { width:18px; height:18px; accent-color:var(--accent); }
+  .checkrow .grow { flex:1; }
+  footer { color:var(--muted); font-size:.85rem; margin-top:28px;
+           line-height:1.55; }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <div class="wordmark">WrenDeck</div>
+    <div class="headline" id="headline">—</div>
+    <div class="sub" id="headline-sub">Loading…</div>
+  </section>
+
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search benefits, merchants, issuers, last four…"
+           aria-label="Search benefits">
+    <span id="issuer-chips"></span>
+  </div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button class="tab" data-tab="todo" aria-selected="false">To do</button>
+    <button class="tab" data-tab="track" aria-selected="false">What I track</button>
+  </nav>
+  <div id="todo-frames" hidden>
+    <button class="chip" data-frame="week">This week</button>
+    <button class="chip" data-frame="month">This month</button>
+    <button class="chip" data-frame="quarter">This quarter</button>
+  </div>
+
+  <section id="content"></section>
+  <footer id="footer"></footer>
+</main>
+
+<script>
+"use strict";
+/* WrenDeck overview template.
+   Entry point: loadLedger(ledger) with a ledger object conforming to
+   references/ledger.schema.json. The embedded SAMPLE_LEDGER below is a
+   clearly fake placeholder so the template renders standalone; replace
+   it with the user's own ledger. No personal data belongs in this file.
+
+   Tracked-selection persistence ("What I track" checklist): toggling a
+   benefit updates the in-memory ledger (selection is per product, so
+   every card of that product follows) and persists ONLY the selection
+   map {product_id: {benefit_id: tracked}} — never the ledger itself,
+   which is financial data. If the host page defines
+   window.WrenDeckPersist(selection), it is called with that map so the
+   host can store it in the user's ledger; otherwise the map is kept
+   in localStorage under "wrendeck-selection" and re-applied on load.
+   The localStorage fallback is read only when no host hook exists:
+   a stale fallback must never override the host-persisted selection
+   already reflected in the ledger the host loaded. */
+const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
+  schema_version: 1,
+  person: { id: "sample-person", display_name: "Sample User" },
+  products: [{
+    id: "example-travel", name: "Example Travel Rewards Card",
+    identity: { issuing_bank: { name: "Example Bank", confidence: "high",
+                  source: "https://example.com/travel-terms" },
+                network: "ExampleNet", aliases: ["Example Travel"] },
+    source: "https://example.com/travel-benefits",
+    researched_at: "2026-01-05", ttl_days: 90,
+    benefits: [
+      { id: "dining-credit", name: "Dining credit", amount_cents: 5000,
+        period: "quarterly", reset: "calendar", tracked: true,
+        eligible_merchants: ["Sample Bistro"],
+        credit_labels: ["EXAMPLE DINING CREDIT"],
+        source: "https://example.com/travel-benefits",
+        researched_at: "2026-01-05", ttl_days: 90 },
+      { id: "lounge-credit", name: "Lounge credit", amount_cents: 20000,
+        period: "annual", reset: "calendar", tracked: false,
+        eligible_merchants: [], credit_labels: ["EXAMPLE LOUNGE CREDIT"],
+        source: "https://example.com/travel-benefits",
+        researched_at: "2026-01-05", ttl_days: 90 },
+      { id: "rideshare-cash", name: "Rideshare cash", amount_cents: 1000,
+        period: "monthly", reset: "calendar", tracked: true,
+        untrackable: true,
+        untrackable_reason: "Paid into the rideshare account.",
+        eligible_merchants: [], credit_labels: [],
+        source: "https://example.com/travel-benefits",
+        researched_at: "2026-01-05", ttl_days: 90 }
+    ]
+  }],
+  cards: [{
+    id: "card-example-4242", product_id: "example-travel", last_four: "4242",
+    account_type: "credit", history_start: "2026-01-01",
+    fee: { amount_cents: 25000, last_charged: "2026-01-15",
+           next_expected: "2027-01-15" },
+    harvested_cents: 2000, harvested_partial: false,
+    progress: [
+      { benefit_id: "dining-credit", period_start: "2026-01-01",
+        period_end: "2026-03-31", claimed_cents: 2000,
+        remaining_cents: 3000, state: "partial" },
+      { benefit_id: "lounge-credit", period_start: "2026-01-01",
+        period_end: "2026-12-31", claimed_cents: 0,
+        remaining_cents: 20000, state: "unused" },
+      { benefit_id: "rideshare-cash", period_start: "2026-02-01",
+        period_end: "2026-02-28", claimed_cents: 0,
+        remaining_cents: 1000, state: "unknown" }
+    ]
+  }],
+  alerts_sent: [], updated_at: "2026-02-15T12:00:00Z"
+};
+
+let ledger = null, tab = "overview", frame = "month", query = "", issuer = "";
+let todayOverride = null;  // tests may pin "today" (ISO date string)
+const $ = (id) => document.getElementById(id);
+/* Amounts are formatted in each benefit's own currency; totals group
+   by currency and are never summed across currencies. */
+const money = (c, currency = "USD") => {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency,
+      minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })
+      .format(c / 100);
+  } catch { return currency + " " + (c / 100).toFixed(2); }
+};
+const currencyOf = (r) => r.benefit.currency || "USD";
+function totalsByCurrency(list) {
+  const totals = {};
+  for (const r of list) totals[currencyOf(r)] =
+    (totals[currencyOf(r)] || 0) + r.prog.remaining_cents;
+  return totals;
+}
+const formatTotals = (totals) => {
+  const parts = Object.keys(totals).sort()
+    .map((cur) => money(totals[cur], cur));
+  return parts.length ? parts.join(" + ") : money(0);
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+/* Calendar dates are compared as ISO strings, never as instants:
+   parsing "2026-02-28" as UTC midnight against a local-time endpoint
+   drops last-day expiries in time zones east of UTC. */
+const isoLocal = (d) => [d.getFullYear(),
+  String(d.getMonth() + 1).padStart(2, "0"),
+  String(d.getDate()).padStart(2, "0")].join("-");
+const parseIsoLocal = (iso) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const todayIso = () => todayOverride || isoLocal(new Date());
+const daysLeft = (iso) => Math.round(
+  (parseIsoLocal(iso) - parseIsoLocal(todayIso())) / 86400000);
+function frameEndIso(which, now = new Date()) {
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (which === "week") end.setDate(end.getDate() + (7 - end.getDay()) % 7);
+  if (which === "month") end.setMonth(end.getMonth() + 1, 0);
+  if (which === "quarter") end.setMonth(end.getMonth() - end.getMonth() % 3 + 3, 0);
+  return isoLocal(end);
+}
+
+function rows() {  // flattened benefit rows joined product+card+progress
+  // Rows come from product benefit definitions, not progress entries,
+  // so a benefit with no progress record yet (above all an
+  // untrackable one) stays visible and labeled instead of vanishing.
+  const out = [];
+  for (const card of ledger.cards) {
+    const product = ledger.products.find((p) => p.id === card.product_id);
+    for (const benefit of product.benefits) {
+      const prog = (card.progress || [])
+        .find((p) => p.benefit_id === benefit.id) || {
+          benefit_id: benefit.id, period_start: null, period_end: null,
+          claimed_cents: 0, remaining_cents: benefit.amount_cents,
+          state: "unknown", missing: true };
+      out.push({ card, product, benefit, prog });
+    }
+  }
+  return out;
+}
+/* Expired progress (period already ended) is history, not available
+   value: excluded from headline, aggregates, and To do, retained in
+   Overview labeled expired. ISO date strings compare correctly. */
+const isExpired = (r) => Boolean(r.prog.period_end)
+  && r.prog.period_end < todayIso();
+const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
+  && r.benefit.status !== "ended" && r.card.status !== "archived"
+  && !r.prog.missing && !isExpired(r)
+  && r.prog.remaining_cents > 0 && r.prog.state !== "unknown";
+function identityText(p) {
+  const i = p.identity || {};
+  return [i.issuing_bank?.name, i.co_brand_partner?.name,
+          i.loyalty_program?.name, i.network, ...(i.aliases || [])]
+    .filter(Boolean).join(" ");
+}
+function matchesIssuer(product) {
+  return !issuer || identityText(product).toLowerCase()
+    .includes(issuer.toLowerCase());
+}
+/* One shared search predicate for every tab: multiword queries match
+   word-by-word over benefit name, eligible merchants, product,
+   issuer identity, and card last fours. What I track uses the same
+   semantics (with all of the product's cards), so a benefit found
+   by merchant or last four can be toggled without clearing search. */
+function queryMatches(hayParts) {
+  if (!query.trim()) return true;
+  const hay = hayParts.filter(Boolean).join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean)
+    .every((w) => hay.includes(w));
+}
+function benefitHay(product, benefit, lastFours) {
+  return [benefit.name, ...(benefit.eligible_merchants || []),
+    product.name, identityText(product), ...lastFours];
+}
+function matches(r) {
+  if (!matchesIssuer(r.product)) return false;
+  return queryMatches(benefitHay(r.product, r.benefit, [r.card.last_four]));
+}
+function pill(r) {
+  if (r.card.status === "archived") return '<span class="pill">archived</span>';
+  if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
+  if (r.benefit.status === "ended") return '<span class="pill">ended</span>';
+  if (isExpired(r)) return '<span class="pill">expired</span>';
+  if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
+  if (r.prog.state === "used" && r.prog.remaining_cents === 0)
+    return '<span class="pill">used</span>';
+  if (r.prog.state === "pending")
+    return '<span class="pill amber">credit pending</span>';
+  if (r.prog.state === "unknown" || !r.prog.period_end)
+    return '<span class="pill">unknown</span>';
+  const d = daysLeft(r.prog.period_end);
+  const cls = d <= 2 ? "pill red" : d <= 7 ? "pill amber" : "pill";
+  return `<span class="${cls}">${d} days left</span>`;
+}
+/* Annual-fee timeline: slim 12-segment month-tick bar toward the
+   next fee. Renders whenever fee.next_expected is known; the
+   fee-year start is fee.last_charged, or 12 months before
+   next_expected when only that is known. One segment per month,
+   filled for each whole month elapsed. */
+function feeTimeline(card) {
+  const fee = card.fee || {};
+  if (!fee.next_expected) return "";
+  const end = parseIsoLocal(fee.next_expected);
+  let start;
+  if (fee.last_charged) {
+    start = parseIsoLocal(fee.last_charged);
+  } else {
+    start = new Date(end.getFullYear() - 1, end.getMonth(), end.getDate());
+  }
+  const today = parseIsoLocal(todayIso());
+  let months = (today.getFullYear() - start.getFullYear()) * 12
+    + (today.getMonth() - start.getMonth());
+  if (today.getDate() < start.getDate()) months -= 1;
+  const filled = Math.max(0, Math.min(12, months));
+  const segs = Array.from({ length: 12 }, (_, i) =>
+    `<span class="seg${i < filled ? " filled" : ""}"></span>`).join("");
+  return `<div class="fee-timeline" role="img"
+    aria-label="${filled} of 12 months toward next fee on ${esc(fee.next_expected)}">
+    <span class="segments">${segs}</span>
+    <span class="muted">next fee ${esc(fee.next_expected)}</span></div>`;
+}
+function benefitRow(r, showCard) {
+  const pct = r.benefit.amount_cents
+    ? Math.round(100 * r.prog.remaining_cents / r.benefit.amount_cents) : 0;
+  const label = showCard
+    ? `${esc(r.benefit.name)} · ${esc(r.product.name)} •••• ${esc(r.card.last_four)}`
+    : esc(r.benefit.name);
+  const greyed = r.benefit.untrackable || !r.benefit.tracked
+    || r.benefit.status === "ended" || r.card.status === "archived"
+    || isExpired(r);
+  const cur = currencyOf(r);
+  // Fully used: collapse to one compact completed line — no capsule,
+  // no days-left/urgency pill; nothing is left to claim.
+  if (r.prog.state === "used" && r.prog.remaining_cents === 0) {
+    const notes = [r.card.status === "archived" ? "archived" : "",
+      r.benefit.status === "ended" ? "ended" : "",
+      !r.benefit.tracked ? "ignored" : "",
+      isExpired(r) ? "expired" : ""].filter(Boolean);
+    return `<div class="completed-row${greyed ? " greyed" : ""}">
+      <div>${label} <span class="muted">· fully used — ${money(r.prog.claimed_cents, cur)} of ${money(r.benefit.amount_cents, cur)} claimed${notes.length ? " · " + notes.join(" · ") : ""}</span></div>
+      <div><span class="pill">used</span></div></div>`;
+  }
+  // Pending and unknown figures are estimates, never proven claims:
+  // label them as such instead of rendering ordinary claimed/left.
+  let amt, detail;
+  if (r.prog.state === "pending") {
+    amt = `${money(r.prog.remaining_cents, cur)} left if credit posts`;
+    detail = `${money(r.prog.claimed_cents, cur)} pending — eligible spend seen, `
+      + `issuer credit not posted yet (of ${money(r.benefit.amount_cents, cur)})`;
+  } else if (r.prog.state === "unknown") {
+    amt = `up to ${money(r.prog.remaining_cents, cur)} left (unknown)`;
+    detail = r.benefit.untrackable
+      ? "can't track from transactions"
+      : "usage unknown — history incomplete or not computed yet";
+  } else {
+    amt = `${money(r.prog.remaining_cents, cur)} left`;
+    detail = `${money(r.prog.claimed_cents, cur)} of ${money(r.benefit.amount_cents, cur)} claimed`;
+  }
+  // Spend-threshold benefits show the requirement and eligible-spend
+  // progress alongside remaining credit; absent eligible spend is
+  // "not computed", never silently zero.
+  if (r.benefit.spend_threshold_cents) {
+    detail += ` · requires ${money(r.benefit.spend_threshold_cents, cur)} eligible spend`;
+    detail += typeof r.prog.eligible_spend_cents === "number"
+      ? ` · ${money(r.prog.eligible_spend_cents, cur)} spent so far`
+      : " · eligible spend not computed";
+  }
+  const expires = r.prog.period_end
+    ? `${isExpired(r) ? "expired" : "expires"} ${esc(r.prog.period_end)}`
+    : "no current period computed";
+  const amtCls = pct >= 25 ? "amt in" : "amt out";
+  const amtLeft = pct >= 25 ? `calc(${pct}% - 10px)` : `calc(${pct}% + 10px)`;
+  return `<div class="row${greyed ? " greyed" : ""}">
+    <div>${label}</div><div>${pill(r)}</div>
+    <div class="capsule"><div class="fill" style="width:${pct}%"></div>
+      <span class="${amtCls}" style="left:${amtLeft}">${amt}</span></div>
+    <div class="muted">${expires}</div>
+    <div class="muted">${detail}</div>
+  </div>`;
+}
+/* Wallet stack expansion: within a product, the card with the
+   soonest expiring tracked value starts expanded, the rest start
+   collapsed. User choices persist across re-renders as a UI-only
+   {card_id: expanded} map in localStorage — never the ledger. */
+const EXPANDED_KEY = "wrendeck-expanded";
+let expandedChoice = null;  // loaded lazily; {} when unavailable
+function loadExpandedChoice() {
+  if (expandedChoice) return expandedChoice;
+  try {
+    expandedChoice = JSON.parse(localStorage.getItem(EXPANDED_KEY) || "{}");
+  } catch { expandedChoice = {}; }
+  if (!expandedChoice || typeof expandedChoice !== "object")
+    expandedChoice = {};
+  return expandedChoice;
+}
+function setExpanded(cardId, expanded) {
+  loadExpandedChoice()[cardId] = Boolean(expanded);
+  try { localStorage.setItem(EXPANDED_KEY, JSON.stringify(expandedChoice)); }
+  catch { /* storage unavailable: choice lives in memory only */ }
+  render();
+}
+function defaultExpandedCardId(cards, productRows) {
+  let best = null, bestEnd = null;
+  for (const card of cards) {
+    const ends = productRows
+      .filter((r) => r.card.id === card.id && isLive(r))
+      .map((r) => r.prog.period_end).sort();
+    if (ends.length && (bestEnd === null || ends[0] < bestEnd)) {
+      best = card.id; bestEnd = ends[0];
+    }
+  }
+  return best ?? cards[0]?.id;
+}
+function isExpanded(card, defaultId) {
+  const choice = loadExpandedChoice()[card.id];
+  return typeof choice === "boolean" ? choice : card.id === defaultId;
+}
+function render() {
+  const all = rows();
+  const live = all.filter(isLive);
+  // The issuer chip scopes the headline too, not just the card list.
+  const byDate = {};
+  for (const r of live.filter((r) => matchesIssuer(r.product))) {
+    const totals = byDate[r.prog.period_end] ??= {};
+    totals[currencyOf(r)] = (totals[currencyOf(r)] || 0) + r.prog.remaining_cents;
+  }
+  const soonest = Object.keys(byDate).sort()[0];
+  $("headline").textContent = soonest ? formatTotals(byDate[soonest]) : money(0);
+  $("headline-sub").textContent = soonest
+    ? `expiring by ${soonest}${issuer ? ` · ${issuer}` : ""} · tracked credits only`
+    : "nothing tracked is expiring";
+
+  const issuers = [...new Set(ledger.products
+    .map((p) => p.identity?.issuing_bank?.name).filter(Boolean))];
+  $("issuer-chips").innerHTML = issuers.map((name) =>
+    `<button class="chip" data-issuer="${esc(name)}"
+       aria-pressed="${issuer === name}">${esc(name)}</button>`).join(" ");
+  document.querySelectorAll("[data-issuer]").forEach((b) =>
+    b.onclick = () => { issuer = issuer === b.dataset.issuer ? "" : b.dataset.issuer; render(); });
+
+  let html = "";
+  if (tab === "todo") {
+    const endIso = frameEndIso(frame);
+    const due = live.filter(matches)
+      .filter((r) => r.prog.period_end && r.prog.period_end >= todayIso()
+        && r.prog.period_end <= endIso)
+      .sort((a, b) => a.prog.period_end.localeCompare(b.prog.period_end)
+        || b.prog.remaining_cents - a.prog.remaining_cents);
+    html = `<div class="panel"><strong>${formatTotals(totalsByCurrency(due))}</strong>
+      <span class="muted">expiring by ${endIso} ·
+      rows clear automatically when a credit posts — no check-off</span>`
+      + due.map((r) => benefitRow(r, true)).join("") + "</div>";
+  } else if (tab === "track") {
+    for (const product of ledger.products) {
+      if (!matchesIssuer(product)) continue;
+      const lastFours = ledger.cards
+        .filter((c) => c.product_id === product.id).map((c) => c.last_four);
+      const benefits = product.benefits.filter((b) =>
+        queryMatches(benefitHay(product, b, lastFours)));
+      if (!benefits.length && product.benefits.length) continue;
+      if (!product.benefits.length && !queryMatches(
+        [product.name, identityText(product), ...lastFours])) continue;
+      html += `<div class="product"><h2>${esc(product.name)}
+        <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
+        <span class="muted">applies to every card of this product</span></div>
+        <div class="panel">`;
+      if (!product.benefits.length)
+        html += '<div class="muted">No trackable benefits on this product.</div>';
+      for (const b of benefits) {
+        const dis = b.untrackable ? " disabled" : "";
+        const chk = b.tracked && !b.untrackable ? " checked" : "";
+        html += `<label class="checkrow${b.untrackable ? " greyed" : ""}">
+          <input type="checkbox" data-track="${esc(product.id)}|${esc(b.id)}"${chk}${dis}>
+          <span class="grow">${esc(b.name)}
+            <span class="muted">· ${money(b.amount_cents, b.currency || "USD")} / ${esc(b.period)}</span></span>
+          ${b.untrackable ? '<span class="pill">can\'t track</span>' : ""}
+          ${b.status === "ended" ? '<span class="pill">ended</span>' : ""}
+        </label>`;
+      }
+      html += "</div>";
+    }
+    if (!html) html = '<div class="panel">No benefits match.</div>';
+  } else {
+    for (const product of ledger.products) {
+      const cards = ledger.cards.filter((c) => c.product_id === product.id);
+      const productRows = all.filter((r) => r.product.id === product.id && matches(r));
+      if (!product.benefits.length) {
+        // Detected account with nothing to track: show it greyed so it
+        // is distinguishable from an account that was not detected.
+        if (!matchesIssuer(product)) continue;
+        if (!queryMatches([product.name, identityText(product),
+            ...cards.map((c) => c.last_four)])) continue;
+        html += `<div class="product"><h2>${esc(product.name)}
+          <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
+          <span class="muted">no trackable benefits</span></div>`;
+        for (const card of cards)
+          html += `<div class="cardface greyed"><div>${esc(product.name)}</div>
+            <div class="num">•••• ${esc(card.last_four)}</div>
+            <div>${esc(product.identity?.issuing_bank?.name || "")}</div></div>
+            <div class="panel muted">No trackable benefits on this card.</div>`;
+        continue;
+      }
+      if (!productRows.length) continue;
+      const expiring = formatTotals(
+        totalsByCurrency(productRows.filter(isLive)));
+      html += `<div class="product"><h2>${esc(product.name)}
+        <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
+        <span class="muted">${expiring} expiring</span></div>`;
+      const visibleCards = cards.filter((card) =>
+        productRows.some((r) => r.card.id === card.id));
+      const defaultId = defaultExpandedCardId(visibleCards, productRows);
+      for (const card of visibleCards) {
+        const cardRows = productRows.filter((r) => r.card.id === card.id);
+        const fee = card.fee || {};
+        const expanded = isExpanded(card, defaultId);
+        const cardExpiring = formatTotals(
+          totalsByCurrency(cardRows.filter(isLive)));
+        // Absent harvested_cents is not computed, never $0.
+        const harvested = typeof card.harvested_cents === "number"
+          ? `Harvested ${money(card.harvested_cents)}${card.harvested_partial ? " (partial)" : ""}`
+          : "Harvested not computed";
+        html += `<div class="cardface${expanded ? "" : " collapsed"}">
+          <div>${esc(product.name)}</div>
+          <div class="num">•••• ${esc(card.last_four)}</div>
+          <div>${esc(product.identity?.issuing_bank?.name || "")} ·
+            ${cardExpiring} expiring</div>
+          <button class="expand" data-expand="${esc(card.id)}"
+            aria-expanded="${expanded}">${expanded ? "Collapse" : "Expand"}</button>
+          </div>`;
+        if (!expanded) continue;  // collapsed: compact face only
+        html += `<div class="panel">
+          <div class="fee"><span>${harvested}</span>
+          <span class="muted">Fee ${fee.amount_cents ? money(fee.amount_cents) : "—"} ·
+          charged ${esc(fee.last_charged || "—")}</span></div>`
+          + feeTimeline(card)
+          + cardRows.map((r) => benefitRow(r, false)).join("") + "</div>";
+      }
+    }
+    if (!html) html = '<div class="panel">No benefits match.</div>';
+  }
+  $("content").innerHTML = html;
+  document.querySelectorAll("[data-track]").forEach((box) =>
+    box.onchange = () => {
+      const [pid, bid] = box.dataset.track.split("|");
+      setTracked(pid, bid, box.checked);
+    });
+  document.querySelectorAll("[data-expand]").forEach((b) =>
+    b.onclick = () => setExpanded(b.dataset.expand,
+      b.getAttribute("aria-expanded") !== "true"));
+
+  const ignored = all.filter((r) => !r.benefit.tracked).map((r) => r.benefit.name);
+  const untrackable = all.filter((r) => r.benefit.untrackable).map((r) => r.benefit.name);
+  const verified = ledger.products.map((p) => p.researched_at).filter(Boolean).sort()[0];
+  // Partial totals name their coverage: history-start per partial card.
+  const partial = ledger.cards.filter((c) => c.harvested_partial && c.history_start)
+    .map((c) => `•••• ${c.last_four} history from ${c.history_start} (partial)`);
+  $("footer").textContent =
+    `Definitions verified ${verified || "—"} · Ignored: ${ignored.join(", ") || "none"}`
+    + ` · Can't track from transactions: ${untrackable.join(", ") || "none"}`
+    + (partial.length ? ` · ${partial.join(" · ")}` : "");
+}
+
+const SELECTION_KEY = "wrendeck-selection";
+function selectionMap() {
+  const map = {};
+  for (const p of ledger.products) {
+    map[p.id] = {};
+    for (const b of p.benefits)
+      if (!b.untrackable) map[p.id][b.id] = Boolean(b.tracked);
+  }
+  return map;
+}
+function persistSelection() {
+  const map = selectionMap();
+  if (typeof window.WrenDeckPersist === "function") {
+    window.WrenDeckPersist(map);  // host stores it in the user's ledger
+    return;
+  }
+  try { localStorage.setItem(SELECTION_KEY, JSON.stringify(map)); }
+  catch { /* storage unavailable: selection lives in memory only */ }
+}
+function applyStoredSelection() {
+  // Host owns persistence: the ledger it loaded already carries the
+  // selection; a stale localStorage fallback must not override it.
+  if (typeof window.WrenDeckPersist === "function") return;
+  let map = null;
+  try { map = JSON.parse(localStorage.getItem(SELECTION_KEY) || "null"); }
+  catch { map = null; }
+  if (!map) return;
+  for (const p of ledger.products)
+    for (const b of p.benefits)
+      if (!b.untrackable && typeof map[p.id]?.[b.id] === "boolean")
+        b.tracked = map[p.id][b.id];
+}
+function setTracked(productId, benefitId, tracked) {
+  const benefit = ledger.products.find((p) => p.id === productId)
+    ?.benefits.find((b) => b.id === benefitId);
+  if (!benefit || benefit.untrackable) return;
+  benefit.tracked = Boolean(tracked);  // per product: all its cards follow
+  persistSelection();
+  render();
+}
+function loadLedger(data) {
+  ledger = data;
+  applyStoredSelection();
+  render();
+}
+window.loadLedger = loadLedger;
+document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll("[data-tab]").forEach((x) =>
+    x.setAttribute("aria-selected", String(x === b)));
+  $("todo-frames").hidden = tab !== "todo";
+  render();
+});
+document.querySelectorAll("[data-frame]").forEach((b) =>
+  b.onclick = () => { frame = b.dataset.frame; render(); });
+$("search").addEventListener("input", (e) => { query = e.target.value; render(); });
+loadLedger(SAMPLE_LEDGER);
+</script>
+</body>
+</html>
