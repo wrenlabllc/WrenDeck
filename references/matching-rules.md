@@ -47,7 +47,9 @@ posted but value remains.
   trigger early re-research (see `benefit-research.md`).
 - Pending transactions do not prove claims.
 - Spend-threshold benefits: track eligible spend toward the threshold
-  separately (`eligible_spend_cents`); the merchant fallback claims
+  separately and persist it as `progress.eligible_spend_cents` so
+  the overview can show threshold progress (absent = not computed,
+  never zero); the merchant fallback claims
   nothing until eligible spend reaches `spend_threshold_cents`, then
   the full credit is `pending`. Alert only if the threshold is
   reachable in the period.

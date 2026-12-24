@@ -30,7 +30,9 @@ cards[]               progress lives here, per individual card
   anniversary_date    optional; anchors anniversary-reset periods
   fee                 amount, last charged, next expected (per card)
   progress[]          per benefit, current period: claimed, remaining,
-                      state, evidence transactions
+                      state, evidence transactions, and optional
+                      eligible_spend_cents (spend toward a benefit's
+                      spend threshold; absent = not computed, not zero)
 alerts_sent[]         what was alerted, so nothing repeats
 declined_cards[]      connector refs the user declined to track
 ```
@@ -73,4 +75,7 @@ and anniversary-reset benefits on cards without it compute as
 `unknown` until the agent records the date. Allowing null
 `period_start`/`period_end` for `unknown` progress (so that result
 can be persisted) is likewise within version 1: existing ledgers
-with date strings remain valid unchanged.
+with date strings remain valid unchanged. The optional progress
+`eligible_spend_cents` was also added within version 1: existing
+ledgers without it remain valid (absence means eligible spend was
+not computed, never zero).

@@ -499,6 +499,59 @@ console.log("ok");
         assert out.strip() == "ok"
 
 
+def test_template_round4_host_threshold_footer_capsule():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = { "wrendeck-selection": JSON.stringify(
+  { "example-travel": { "dining-credit": false } }) };
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+// Host hook present: stale fallback must not override host ledger.
+window.WrenDeckPersist = () => {};
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits[0].spend_threshold_cents = 100000;
+data.cards[0].progress[0].eligible_spend_cents = 5000;
+data.cards[0].harvested_partial = true;
+data.cards[0].history_start = "2026-02-07";
+loadLedger(data);
+if (data.products[0].benefits[0].tracked !== true)
+  throw new Error("stale fallback overrode host-persisted selection");
+let html = $("content").innerHTML;
+if (!html.includes("requires $1,000 eligible spend")
+    || !html.includes("$50 spent so far"))
+  throw new Error("threshold progress not shown: " + html);
+// Dining is 60% remaining: label inside at fill end, not right edge.
+if (!html.includes('class="amt in" style="left:calc(60% - 10px)"'))
+  throw new Error("capsule label not at fill end: " + html);
+if (!$("footer").textContent.includes("history from 2026-02-07 (partial)"))
+  throw new Error("partial history_start missing: " + $("footer").textContent);
+// Eligible spend absent: requirement shown, honestly not computed.
+delete data.cards[0].progress[0].eligible_spend_cents;
+data.cards[0].progress[0].remaining_cents = 500;  // 10% fill
+render();
+html = $("content").innerHTML;
+if (!html.includes("eligible spend not computed"))
+  throw new Error("absent eligible spend not labeled: " + html);
+// Short fill: label outside with dark-text class.
+if (!html.includes('class="amt out" style="left:calc(10% + 10px)"'))
+  throw new Error("short-fill label not outside: " + html);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_validator_eligible_spend_cents():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["cards"][0]["progress"][0]["eligible_spend_cents"] = 5000
+    assert validate_ledger.validate(ledger) == []
+    ledger["cards"][0]["progress"][0]["eligible_spend_cents"] = -1
+    assert any("eligible_spend_cents" in e
+               for e in validate_ledger.validate(ledger))
+
+
 def main():
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

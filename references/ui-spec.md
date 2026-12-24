@@ -30,8 +30,14 @@ each platform renders the same content natively.
   timeline toward the next fee, benefit rows, and fully-used benefits
   collapsed to one line.
 - **Capsule bars:** thick gradient capsule per benefit; remaining
-  amount in white at the end of the fill, label outside when the fill
-  is too short. No circular knobs (they look draggable).
+  amount in white at the end of the fill, label outside (dark text
+  on the pale track) when the fill is too short — never white text
+  on the unfilled background. No circular knobs (they look
+  draggable).
+- **Spend-threshold benefits** show the requirement and
+  eligible-spend progress (`progress.eligible_spend_cents`) alongside
+  remaining credit; if eligible spend was not computed, say so —
+  never render it as zero or omit the requirement.
 - **Fee offset is prominent,** never a footer: "Harvested $X of $Y
   this year · annual fee $Z". Arithmetic only, no verdict. Partial
   history is labeled partial.
@@ -52,7 +58,9 @@ each platform renders the same content natively.
   ledger, which is financial data: the host receives it via
   `window.WrenDeckPersist(selection)` when provided, otherwise the
   template keeps the map in localStorage (`wrendeck-selection`) and
-  re-applies it on load.
+  re-applies it on load. The localStorage fallback is read only when
+  no host hook exists — a stale fallback must never override the
+  host-persisted selection already in the loaded ledger.
 - **Search** — across benefit name, merchant/keyword, product, issuer,
   last four; ignored and untrackable results labeled with remaining
   amount and expiry where applicable.
@@ -71,4 +79,7 @@ each platform renders the same content natively.
 ## Honesty footer
 
 Definitions-verified date, ignored benefits by name, untrackable
-benefits by name, and history-start dates where totals are partial.
+benefits by name, and — for every card whose totals are partial —
+its history-start date labeled partial (e.g. "•••• 4242 history
+from 2026-02-07 (partial)"), so the covered portion of the fee year
+is explicit.

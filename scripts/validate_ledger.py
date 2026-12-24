@@ -156,6 +156,13 @@ def validate(ledger):
             for field in ("claimed_cents", "remaining_cents"):
                 if not isinstance(prog.get(field), int) or prog[field] < 0:
                     err(f"card {cid}/{bid}: {field} must be a non-negative integer")
+            if prog.get("eligible_spend_cents") is not None and (
+                not isinstance(prog["eligible_spend_cents"], int)
+                or isinstance(prog["eligible_spend_cents"], bool)
+                or prog["eligible_spend_cents"] < 0
+            ):
+                err(f"card {cid}/{bid}: eligible_spend_cents must be a "
+                    "non-negative integer")
             if prog.get("state") not in STATES | {None}:
                 err(f"card {cid}/{bid}: state invalid")
 

@@ -44,8 +44,13 @@
              background:#e3edeb; position:relative; overflow:hidden; }
   .capsule .fill { height:100%; border-radius:999px;
     background:linear-gradient(90deg,#0a8a96,var(--accent)); }
-  .capsule .amt { position:absolute; right:10px; top:2px; color:#fff;
+  .capsule .amt { position:absolute; top:2px; white-space:nowrap;
                   font-size:.82rem; font-weight:650; }
+  /* Label sits at the end of the fill (white on the gradient); when
+     the fill is too short it goes outside, dark on the pale track —
+     never white on the unfilled background. */
+  .capsule .amt.in { color:#fff; transform:translateX(-100%); }
+  .capsule .amt.out { color:var(--ink); }
   .pill { border-radius:999px; padding:2px 9px; font-size:.78rem;
           background:#eef3f2; color:var(--muted); white-space:nowrap; }
   .pill.amber { background:#fef3c7; color:var(--amber); }
@@ -103,7 +108,10 @@
    which is financial data. If the host page defines
    window.WrenDeckPersist(selection), it is called with that map so the
    host can store it in the user's ledger; otherwise the map is kept
-   in localStorage under "wrendeck-selection" and re-applied on load. */
+   in localStorage under "wrendeck-selection" and re-applied on load.
+   The localStorage fallback is read only when no host hook exists:
+   a stale fallback must never override the host-persisted selection
+   already reflected in the ledger the host loaded. */
 const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
   schema_version: 1,
   person: { id: "sample-person", display_name: "Sample User" },
@@ -288,13 +296,24 @@ function benefitRow(r, showCard) {
     amt = `${money(r.prog.remaining_cents, cur)} left`;
     detail = `${money(r.prog.claimed_cents, cur)} of ${money(r.benefit.amount_cents, cur)} claimed`;
   }
+  // Spend-threshold benefits show the requirement and eligible-spend
+  // progress alongside remaining credit; absent eligible spend is
+  // "not computed", never silently zero.
+  if (r.benefit.spend_threshold_cents) {
+    detail += ` · requires ${money(r.benefit.spend_threshold_cents, cur)} eligible spend`;
+    detail += typeof r.prog.eligible_spend_cents === "number"
+      ? ` · ${money(r.prog.eligible_spend_cents, cur)} spent so far`
+      : " · eligible spend not computed";
+  }
   const expires = r.prog.period_end
     ? `${isExpired(r) ? "expired" : "expires"} ${esc(r.prog.period_end)}`
     : "no current period computed";
+  const amtCls = pct >= 25 ? "amt in" : "amt out";
+  const amtLeft = pct >= 25 ? `calc(${pct}% - 10px)` : `calc(${pct}% + 10px)`;
   return `<div class="row${greyed ? " greyed" : ""}">
     <div>${label}</div><div>${pill(r)}</div>
     <div class="capsule"><div class="fill" style="width:${pct}%"></div>
-      <span class="amt">${amt}</span></div>
+      <span class="${amtCls}" style="left:${amtLeft}">${amt}</span></div>
     <div class="muted">${expires}</div>
     <div class="muted">${detail}</div>
   </div>`;
@@ -414,9 +433,13 @@ function render() {
   const ignored = all.filter((r) => !r.benefit.tracked).map((r) => r.benefit.name);
   const untrackable = all.filter((r) => r.benefit.untrackable).map((r) => r.benefit.name);
   const verified = ledger.products.map((p) => p.researched_at).filter(Boolean).sort()[0];
+  // Partial totals name their coverage: history-start per partial card.
+  const partial = ledger.cards.filter((c) => c.harvested_partial && c.history_start)
+    .map((c) => `•••• ${c.last_four} history from ${c.history_start} (partial)`);
   $("footer").textContent =
     `Definitions verified ${verified || "—"} · Ignored: ${ignored.join(", ") || "none"}`
-    + ` · Can't track from transactions: ${untrackable.join(", ") || "none"}`;
+    + ` · Can't track from transactions: ${untrackable.join(", ") || "none"}`
+    + (partial.length ? ` · ${partial.join(" · ")}` : "");
 }
 
 const SELECTION_KEY = "wrendeck-selection";
@@ -439,6 +462,9 @@ function persistSelection() {
   catch { /* storage unavailable: selection lives in memory only */ }
 }
 function applyStoredSelection() {
+  // Host owns persistence: the ledger it loaded already carries the
+  // selection; a stale localStorage fallback must not override it.
+  if (typeof window.WrenDeckPersist === "function") return;
   let map = null;
   try { map = JSON.parse(localStorage.getItem(SELECTION_KEY) || "null"); }
   catch { map = null; }
