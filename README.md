@@ -1,0 +1,105 @@
+# WrenDeck
+
+**Never let a card credit expire unused.**
+
+Premium credit cards bundle hundreds of dollars a year in statement
+credits — dining, travel, streaming, shopping — each with its own amount,
+period, and expiry. Most people lose some of it simply because nothing
+tells them what is left and when it vanishes. WrenDeck is an agent skill
+that watches those credits for you.
+
+## How it works
+
+WrenDeck is not an app with a server. It is a skill folder
+(`SKILL.md` + references + templates) that you give to your personal AI
+agent. The agent does the work with tools it already has:
+
+1. **Transactions are the ground truth.** Your agent reads linked-card
+   transactions through its finance connector (for example Plaid). That
+   is the only user data WrenDeck uses — no email, no statements, no
+   logging into issuer websites as you.
+2. **Benefit definitions are researched live.** When you add a card
+   product, the agent looks up its current benefits from public issuer
+   sources, caches them in your ledger with the source, research date,
+   and a 90-day TTL, and re-researches when the cache expires. WrenDeck
+   ships **no benefit catalog** — definitions are always current and
+   always cite where they came from.
+3. **You choose what to track.** Benefits are presented as a checklist,
+   everything checked by default. Uncheck anything you do not care
+   about; ignored benefits never appear in totals or alerts.
+4. **Usage is computed, not self-reported.** Issuer-labeled statement
+   credits in your transactions prove what you have claimed. Remaining
+   value is amount minus claimed, per card, per period.
+5. **One overview, quiet alerts.** The overview leads with the total
+   value expiring soonest and how much you have harvested against each
+   card's annual fee. A daily check stays silent unless meaningful
+   value is about to expire (7 days out if $25+ remains, one escalation
+   at 2 days).
+
+Enrollment status is deliberately not tracked: unused value is unused
+value whether or not you enrolled.
+
+## Privacy model
+
+- Your ledger (cards, benefit definitions, computed usage) lives in
+  your own agent's workspace. There is no WrenDeck server and no
+  WrenDeck account.
+- The finance connector is read-only and exposes masked card numbers
+  only. WrenDeck never sees full card numbers and cannot move money.
+- Public research queries contain card product names only — never
+  account identifiers.
+- Household view (optional): each family member runs WrenDeck on their
+  own agent with their own finance connection. Only overview summaries
+  (products, remaining credits, expiry dates, harvested totals, fee
+  schedules) are shared between agents — never transactions.
+
+## Install / use
+
+WrenDeck targets personal agents that support Agent Skills-style
+folders (`SKILL.md` plus references, scripts, and assets) and a finance
+connector that can read linked-card transactions.
+
+- **Muse** — copy this folder into your skills directory (or ask Muse
+  to install it from this repo), connect Plaid, then say
+  "track my card benefits". See `references/platforms/muse.md`.
+- **ChatGPT (dot)** — add this folder as a skill for your dot and
+  connect Finances. See `references/platforms/chatgpt-dot.md`.
+- **Gemini agent** — upload the skill folder/zip and connect Google
+  Wallet. See `references/platforms/gemini-agent.md`.
+
+On first run the agent detects your cards, researches each product's
+benefits, shows the tracking checklist, and builds your overview from
+`assets/overview-template.html` with your own ledger.
+
+## Repository layout
+
+| Path | What it is |
+| --- | --- |
+| `SKILL.md` | Platform-neutral core skill instructions |
+| `references/` | Ledger schema, transaction contract, research/matching/UI rules |
+| `references/platforms/` | Thin per-platform adapters |
+| `assets/overview-template.html` | Standalone overview frontend template |
+| `assets/sample-ledger.json` | Clearly fake sample ledger |
+| `scripts/compute_usage.py` | Deterministic usage computation (stdlib only) |
+| `scripts/validate_ledger.py` | Ledger validation (stdlib only) |
+| `tests/` | Fixtures and tests with fake data |
+
+## Status
+
+v0.1 — early. Usage computation is proven against American Express
+cards, whose statement credits are cleanly labeled in transaction data.
+Other issuers' labeling is less verified; the matching rules degrade
+honestly and ask rather than guess.
+
+Known blind spots, shown in the overview as untrackable rather than
+hidden:
+
+- Benefits paid outside the card account (for example Uber Cash
+  deposited into a rideshare account) never appear in card
+  transactions.
+- Targeted issuer offers are invisible until redeemed.
+- Points/miles balances are out of scope.
+
+## License
+
+MIT — see `LICENSE`. Copyright (c) 2026 WrenLab LLC.
