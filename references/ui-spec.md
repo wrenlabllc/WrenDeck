@@ -9,6 +9,12 @@ each platform renders the same content natively.
 
 - **Hero headline:** total tracked value expiring soonest, with the
   date ("$X expiring by Mar 31"), plus the WrenDeck wordmark.
+  Amounts are formatted in each benefit's own currency; when several
+  currencies expire, headline/product/To-do totals list each currency
+  separately (e.g. "$30 + €50") and never sum across currencies or
+  assume `$` for non-USD. Archived cards are excluded from the
+  headline, aggregates, and To do (shown greyed/labeled in Overview
+  history only).
   Single deep-petrol accent `#006D77` on neutrals; amber/red reserved
   for urgency pills only. No rainbow per-benefit colors.
 - **Product groups:** top level is card products (product name +

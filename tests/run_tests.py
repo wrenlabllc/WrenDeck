@@ -89,7 +89,8 @@ def test_ended_benefit_excluded_from_totals():
     dining = benefit_of(result, "card-example-4242", "dining-credit")
     assert dining["status"] == "ended"  # retained for history
     assert "2026-03-31" not in result["expiring_by_date"]
-    assert result["headline"] == {"amount_cents": 6000, "by": "2026-12-31"}
+    assert result["headline"] == {
+        "amount_cents": 6000, "by": "2026-12-31", "currency": "USD"}
 
 
 def test_anniversary_reset_uses_anchor():
@@ -163,6 +164,84 @@ def test_validator_requires_progress_array():
     bad["cards"][0]["progress"] = {}
     errors = validate_ledger.validate(bad)
     assert any("progress is required" in e for e in errors), errors
+
+
+def test_platform_adapters_never_fall_back_to_external_ledger_storage():
+    # Forbidden data path: no adapter may instruct uploading the ledger
+    # to Drive/email/a server; agent-local or report unavailable.
+    for name in ("gemini-agent", "chatgpt-dot", "muse"):
+        text = (ROOT / "references" / "platforms" / f"{name}.md").read_text(
+            encoding="utf-8")
+        assert "agent-local" in text, name
+        assert "private\n  Drive" not in text and "Drive file" not in text, name
+    gemini = (ROOT / "references" / "platforms" / "gemini-agent.md").read_text(
+        encoding="utf-8")
+    assert "durable tracking is unavailable" in gemini
+
+
+def test_unknown_progress_null_period_dates_persist():
+    ledger = copy.deepcopy(LEDGER)
+    prog = ledger["cards"][0]["progress"][0]
+    prog.update(period_start=None, period_end=None, state="unknown")
+    assert validate_ledger.validate(ledger) == []
+    # Null dates with a known state, or only one null, are invalid.
+    prog["state"] = "partial"
+    assert validate_ledger.validate(ledger)
+    prog.update(state="unknown", period_end="2026-03-31")
+    assert validate_ledger.validate(ledger)
+    # Schema agrees: nulls allowed, conditional on unknown.
+    schema = json.loads((ROOT / "references" / "ledger.schema.json").read_text(
+        encoding="utf-8"))
+    progress = schema["$defs"]["progress"]
+    assert progress["properties"]["period_start"]["type"] == ["string", "null"]
+    assert progress["allOf"], "schema must condition null dates on unknown"
+
+
+def test_missing_connector_mapping_is_unknown_not_unused():
+    ledger = copy.deepcopy(LEDGER)
+    del ledger["cards"][0]["connector_account_ref"]
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["state"] == "unknown"
+    assert dining["claimed_cents"] == 0
+    assert "2026-03-31" not in result["expiring_by_date"]
+    # The mapped card still computes exactly.
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "pending" and airline["remaining_cents"] == 6000
+
+
+def test_mixed_currencies_grouped_never_summed():
+    ledger = copy.deepcopy(LEDGER)
+    # Dining becomes EUR 50 quarterly; airline stays USD.
+    ledger["products"][0]["benefits"][0]["currency"] = "EUR"
+    result = compute_usage.compute(ledger, [], date(2026, 2, 15))
+    assert result["expiring_by_currency_and_date"] == {
+        "EUR": {"2026-03-31": 5000},
+        "USD": {"2026-02-28": 1500, "2026-12-31": 10000}}
+    assert result["headlines_by_currency"]["EUR"] == {
+        "amount_cents": 5000, "by": "2026-03-31", "currency": "EUR"}
+    # No combined legacy total across currencies.
+    assert result["expiring_by_date"] == {} and result["headline"] is None
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["currency"] == "EUR"
+    # Single currency keeps the legacy shape.
+    result = compute_usage.compute(LEDGER, [], date(2026, 2, 15))
+    assert result["expiring_by_date"] == {
+        "2026-02-28": 1500, "2026-03-31": 5000, "2026-12-31": 10000}
+    assert result["headline"]["currency"] == "USD"
+
+
+def test_archived_card_excluded_from_active_totals():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["cards"][0]["status"] = "archived"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["remaining_cents"] == 3000  # history retained
+    card = next(c for c in result["cards"] if c["card_id"] == "card-example-4242")
+    assert card["status"] == "archived"
+    assert "2026-03-31" not in result["expiring_by_date"]
+    assert result["headline"] == {
+        "amount_cents": 6000, "by": "2026-12-31", "currency": "USD"}
 
 
 def run_template_js(extra, tz="Australia/Sydney"):
@@ -250,6 +329,29 @@ if (end !== "2026-02-28") throw new Error("frame end " + end);
 if (!("2026-02-28" <= end)) throw new Error("last-day expiry excluded");
 if (frameEndIso("quarter", new Date(2026, 1, 15, 8, 0)) !== "2026-03-31")
   throw new Error("quarter end");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_archived_card_and_currency_formatting():
+    out = run_template_js("""
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits[0].currency = "EUR";
+loadLedger(data);
+const dining = rows().find((r) => r.benefit.id === "dining-credit");
+if (!benefitRow(dining, false).includes("€30"))
+  throw new Error("EUR not formatted in its currency: " + benefitRow(dining, false));
+if (!$("headline").textContent.includes("€30"))
+  throw new Error("headline currency: " + $("headline").textContent);
+data.cards[0].status = "archived";
+loadLedger(data);
+if (isLive(dining)) throw new Error("archived card benefit is live");
+if (!benefitRow(dining, false).includes("archived"))
+  throw new Error("no archived label");
+if ($("headline").textContent.includes("€"))
+  throw new Error("archived value in headline: " + $("headline").textContent);
 console.log("ok");
 """)
     if out is not None:

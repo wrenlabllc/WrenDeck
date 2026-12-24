@@ -42,7 +42,19 @@ Key rules:
 - **Progress, fee schedule, and harvested totals are card-level.**
 - `progress.state` is one of `unused`, `partial`, `used`, `pending`
   (qualifying charge seen, credit not yet posted), `unknown`
-  (period before `history_start`).
+  (period before `history_start`, untrackable, missing connector
+  mapping, or anniversary reset without an anchor).
+- `progress.period_start`/`period_end` are ISO dates, or **both null
+  only when `state` is `unknown`** and no period can be computed
+  (anniversary reset on a card without `anniversary_date`). Never
+  fabricate calendar boundaries to fill them in. Any other state
+  requires both dates.
+- Benefit `currency` is a 3-letter code (default `USD`). Amounts in
+  different currencies are never summed together; totals group by
+  currency (see `matching-rules.md`).
+- Card `status` is `active` or `archived`. Archived cards keep their
+  records for history but are excluded from active totals, the
+  headline, the expiry task list, and alerts.
 - Ignored benefits (`tracked: false`) and untrackable benefits stay in
   the ledger so search can label them; they are excluded from totals
   and alerts.
@@ -58,4 +70,7 @@ alerts sent, and declined cards). Version 1 is the initial schema; no
 migrations yet. The optional card `anniversary_date` was added within
 version 1: existing ledgers remain valid unchanged (no version bump),
 and anniversary-reset benefits on cards without it compute as
-`unknown` until the agent records the date.
+`unknown` until the agent records the date. Allowing null
+`period_start`/`period_end` for `unknown` progress (so that result
+can be persisted) is likewise within version 1: existing ledgers
+with date strings remain valid unchanged.

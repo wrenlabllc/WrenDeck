@@ -6,7 +6,8 @@
   positive = outflow, negative = inflow, matching the contract.
   Consent is read-only; note its expiry date to the user.
 - **Ledger:** `~/workspace/wrendeck/ledger.json` in the user's
-  workspace. Alerts-sent record lives inside the ledger.
+  workspace — agent-local storage only, never a cloud drive, email,
+  or any server. Alerts-sent record lives inside the ledger.
 - **Daily check:** a scheduled cron task (quiet; delivers only on
   actionable expiry, annual-fee heads-up, new card, or definition
   anomaly). Refresh definitions past TTL and recompute before

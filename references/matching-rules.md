@@ -53,6 +53,13 @@ posted but value remains.
   reachable in the period.
 - Ended benefits (`status: "ended"`) stay in the ledger for history
   but never enter expiring totals, the headline, or alerts.
+- Archived cards (`status: "archived"`) likewise keep history but
+  never enter active totals, the headline, the expiry task list, or
+  alerts.
+- A card with no `connector_account_ref` mapping has unknowable
+  usage: every benefit computes `unknown`, never `unused` with exact
+  remaining. An empty transaction list is evidence only when the
+  mapping exists.
 
 ## Partial history
 
@@ -72,5 +79,15 @@ card's annual fee as arithmetic only — never a keep/cancel verdict.
 ## Totals
 
 Overview and alert totals include only tracked, trackable, active
-benefits. Ignored and untrackable benefits are excluded from totals
-but remain searchable and labeled.
+benefits on active (non-archived) cards with known state. Ignored
+and untrackable benefits are excluded from totals but remain
+searchable and labeled.
+
+Totals are grouped by benefit `currency` (default `USD`); amounts in
+different currencies are never summed or converted.
+`scripts/compute_usage.py` emits `expiring_by_currency_and_date` and
+`headlines_by_currency` as the canonical grouped totals, each
+benefit carrying its `currency`. The legacy `expiring_by_date` /
+`headline` fields are single-currency conveniences only: with more
+than one currency expiring they are empty/`null`, and consumers must
+use the grouped fields.

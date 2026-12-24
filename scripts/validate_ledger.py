@@ -88,6 +88,9 @@ def validate(ledger):
                 err(f"benefit {pid}/{bid}: reset must be calendar or anniversary")
             if b.get("status", "active") not in {"active", "ended"}:
                 err(f"benefit {pid}/{bid}: status must be active or ended")
+            if b.get("currency") is not None and not re.fullmatch(
+                    r"[A-Z]{3}", b["currency"] if isinstance(b["currency"], str) else ""):
+                err(f"benefit {pid}/{bid}: currency must be a 3-letter code")
             if b.get("spend_threshold_cents") is not None and (
                 not isinstance(b["spend_threshold_cents"], int)
                 or b["spend_threshold_cents"] < 0
@@ -121,6 +124,8 @@ def validate(ledger):
         if c.get("anniversary_date") is not None and not is_date(
                 c["anniversary_date"]):
             err(f"card {cid}: anniversary_date must be an ISO date")
+        if c.get("status", "active") not in {"active", "archived"}:
+            err(f"card {cid}: status must be active or archived")
         fee = c.get("fee") or {}
         for field in ("last_charged", "next_expected"):
             if fee.get(field) is not None and not is_date(fee[field]):
@@ -131,9 +136,23 @@ def validate(ledger):
             bid = prog.get("benefit_id")
             if bid not in benefit_ids.get(c.get("product_id"), set()):
                 err(f"card {cid}: progress benefit_id {bid!r} not in product")
-            for field in ("period_start", "period_end"):
-                if not is_date(prog.get(field, "")):
-                    err(f"card {cid}/{bid}: {field} must be an ISO date")
+            # Null period dates are allowed only together and only for
+            # state "unknown" (e.g. anniversary reset with no anchor):
+            # the unsupported period must persist without fabricated
+            # calendar boundaries.
+            start, end = prog.get("period_start"), prog.get("period_end")
+            if start is None or end is None:
+                if start is not None or end is not None:
+                    err(f"card {cid}/{bid}: period_start and period_end "
+                        "must both be null or both be ISO dates")
+                elif prog.get("state") != "unknown":
+                    err(f"card {cid}/{bid}: null period dates require "
+                        "state unknown")
+            else:
+                for field, value in (("period_start", start),
+                                     ("period_end", end)):
+                    if not is_date(value):
+                        err(f"card {cid}/{bid}: {field} must be an ISO date")
             for field in ("claimed_cents", "remaining_cents"):
                 if not isinstance(prog.get(field), int) or prog[field] < 0:
                     err(f"card {cid}/{bid}: {field} must be a non-negative integer")

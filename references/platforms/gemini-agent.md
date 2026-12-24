@@ -10,9 +10,13 @@ skills, tasks, schedules, and connected apps.
   history per `../transaction-contract.md`, versus summaries for
   spending/budgeting/rewards insights. Run the first-run capability
   check and degrade honestly if only summaries are available.
-- **Ledger:** `ledger.json` in the agent's workspace (or a private
-  Drive file if no workspace file store is available). Never a shared
-  document.
+- **Ledger:** `ledger.json` in agent-local storage only (the agent's
+  own workspace/file store). Never upload the ledger to Google Drive,
+  Docs, email, or any other server or shared document — private
+  sharing settings do not make an external copy acceptable. If the
+  platform offers no durable agent-local file store, say so plainly
+  and report that durable tracking is unavailable on this platform
+  rather than falling back to external storage.
 - **Daily check:** a Gemini task on a daily schedule, same quiet
   rules.
 - **Overview:** generate a web app/canvas from

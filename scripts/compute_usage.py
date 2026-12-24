@@ -82,10 +82,17 @@ def compute(ledger, txns, as_of):
         by_account.setdefault(t["account_ref"], []).append(t)
 
     cards_out = []
-    expiring = {}  # period_end iso -> tracked remaining cents
+    # currency -> period_end iso -> tracked remaining cents. Amounts in
+    # different currencies are never summed together (no conversion).
+    expiring = {}
     for card in ledger["cards"]:
         product = products[card["product_id"]]
-        card_txns = by_account.get(card.get("connector_account_ref"), [])
+        account_ref = card.get("connector_account_ref")
+        # A missing connector mapping means usage is unknowable, not
+        # zero: the card's credits may exist under an unknown ref.
+        mapped = bool(account_ref)
+        card_txns = by_account.get(account_ref, []) if mapped else []
+        card_active = card.get("status", "active") != "archived"
         history_start = date.fromisoformat(card["history_start"])
         anchor = (date.fromisoformat(card["anniversary_date"])
                   if card.get("anniversary_date") else None)
@@ -114,9 +121,10 @@ def compute(ledger, txns, as_of):
                 ):
                     pending_spend += t["amount_cents"]
             threshold = benefit.get("spend_threshold_cents") or 0
-            if benefit.get("untrackable") or start is None:
-                # Transaction-invisible, or anniversary reset with no
-                # anchor on the card: never present exact figures.
+            if benefit.get("untrackable") or start is None or not mapped:
+                # Transaction-invisible, anniversary reset with no
+                # anchor, or no connector account mapping: never
+                # present exact figures.
                 state, claimed = "unknown", 0
             elif start < history_start:
                 # Incomplete coverage stays unknown even when some
@@ -135,14 +143,19 @@ def compute(ledger, txns, as_of):
             else:
                 state = "unused"
             remaining = max(amount - claimed, 0)
+            currency = benefit.get("currency") or "USD"
             active = benefit.get("status", "active") != "ended"
-            tracked = (benefit.get("tracked", True) and active
+            # Archived cards keep their history but generate no active
+            # expiry totals or tasks.
+            tracked = (benefit.get("tracked", True) and active and card_active
                        and not benefit.get("untrackable", False))
             if tracked and remaining > 0 and state != "unknown":
-                expiring[end.isoformat()] = expiring.get(end.isoformat(), 0) + remaining
+                by_date = expiring.setdefault(currency, {})
+                by_date[end.isoformat()] = by_date.get(end.isoformat(), 0) + remaining
             benefits_out.append({
                 "benefit_id": benefit["id"],
                 "name": benefit["name"],
+                "currency": currency,
                 "tracked": benefit.get("tracked", True),
                 "status": benefit.get("status", "active"),
                 "untrackable": benefit.get("untrackable", False),
@@ -163,16 +176,31 @@ def compute(ledger, txns, as_of):
             "card_id": card["id"],
             "product_id": card["product_id"],
             "last_four": card["last_four"],
+            "status": card.get("status", "active"),
             "benefits": benefits_out,
         })
-    soonest = min(expiring) if expiring else None
+    expiring = {cur: dict(sorted(by_date.items()))
+                for cur, by_date in sorted(expiring.items())}
+    headlines = {}
+    for currency, by_date in expiring.items():
+        soonest = min(by_date)
+        headlines[currency] = {"amount_cents": by_date[soonest],
+                               "by": soonest, "currency": currency}
+    # Legacy single-currency convenience fields. With multiple
+    # currencies there is no correct combined total, so they are
+    # empty/None and consumers must use the grouped fields.
+    if len(expiring) == 1:
+        (only_currency, only_by_date), = expiring.items()
+        legacy_by_date, legacy_headline = only_by_date, headlines[only_currency]
+    else:
+        legacy_by_date, legacy_headline = {}, None
     return {
         "as_of": as_of.isoformat(),
         "cards": cards_out,
-        "expiring_by_date": dict(sorted(expiring.items())),
-        "headline": (
-            {"amount_cents": expiring[soonest], "by": soonest} if soonest else None
-        ),
+        "expiring_by_currency_and_date": expiring,
+        "headlines_by_currency": headlines,
+        "expiring_by_date": legacy_by_date,
+        "headline": legacy_headline,
     }
 
 

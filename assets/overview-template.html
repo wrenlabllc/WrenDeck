@@ -144,8 +144,27 @@ const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
 
 let ledger = null, tab = "overview", frame = "month", query = "", issuer = "";
 const $ = (id) => document.getElementById(id);
-const money = (c) => "$" + (c / 100).toLocaleString(undefined,
-  { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+/* Amounts are formatted in each benefit's own currency; totals group
+   by currency and are never summed across currencies. */
+const money = (c, currency = "USD") => {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency,
+      minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })
+      .format(c / 100);
+  } catch { return currency + " " + (c / 100).toFixed(2); }
+};
+const currencyOf = (r) => r.benefit.currency || "USD";
+function totalsByCurrency(list) {
+  const totals = {};
+  for (const r of list) totals[currencyOf(r)] =
+    (totals[currencyOf(r)] || 0) + r.prog.remaining_cents;
+  return totals;
+}
+const formatTotals = (totals) => {
+  const parts = Object.keys(totals).sort()
+    .map((cur) => money(totals[cur], cur));
+  return parts.length ? parts.join(" + ") : money(0);
+};
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 /* Calendar dates are compared as ISO strings, never as instants:
@@ -187,7 +206,8 @@ function rows() {  // flattened benefit rows joined product+card+progress
   return out;
 }
 const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
-  && r.benefit.status !== "ended" && !r.prog.missing
+  && r.benefit.status !== "ended" && r.card.status !== "archived"
+  && !r.prog.missing
   && r.prog.remaining_cents > 0 && r.prog.state !== "unknown";
 function identityText(p) {
   const i = p.identity || {};
@@ -205,6 +225,7 @@ function matches(r) {
   return query.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
 }
 function pill(r) {
+  if (r.card.status === "archived") return '<span class="pill">archived</span>';
   if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
   if (r.benefit.status === "ended") return '<span class="pill">ended</span>';
   if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
@@ -223,22 +244,23 @@ function benefitRow(r, showCard) {
     ? `${esc(r.benefit.name)} · ${esc(r.product.name)} •••• ${esc(r.card.last_four)}`
     : esc(r.benefit.name);
   const greyed = r.benefit.untrackable || !r.benefit.tracked
-    || r.benefit.status === "ended";
+    || r.benefit.status === "ended" || r.card.status === "archived";
+  const cur = currencyOf(r);
   // Pending and unknown figures are estimates, never proven claims:
   // label them as such instead of rendering ordinary claimed/left.
   let amt, detail;
   if (r.prog.state === "pending") {
-    amt = `${money(r.prog.remaining_cents)} left if credit posts`;
-    detail = `${money(r.prog.claimed_cents)} pending — eligible spend seen, `
-      + `issuer credit not posted yet (of ${money(r.benefit.amount_cents)})`;
+    amt = `${money(r.prog.remaining_cents, cur)} left if credit posts`;
+    detail = `${money(r.prog.claimed_cents, cur)} pending — eligible spend seen, `
+      + `issuer credit not posted yet (of ${money(r.benefit.amount_cents, cur)})`;
   } else if (r.prog.state === "unknown") {
-    amt = `up to ${money(r.prog.remaining_cents)} left (unknown)`;
+    amt = `up to ${money(r.prog.remaining_cents, cur)} left (unknown)`;
     detail = r.benefit.untrackable
       ? "can't track from transactions"
       : "usage unknown — history incomplete or not computed yet";
   } else {
-    amt = `${money(r.prog.remaining_cents)} left`;
-    detail = `${money(r.prog.claimed_cents)} of ${money(r.benefit.amount_cents)} claimed`;
+    amt = `${money(r.prog.remaining_cents, cur)} left`;
+    detail = `${money(r.prog.claimed_cents, cur)} of ${money(r.benefit.amount_cents, cur)} claimed`;
   }
   const expires = r.prog.period_end
     ? `expires ${esc(r.prog.period_end)}` : "no current period computed";
@@ -254,10 +276,12 @@ function render() {
   const all = rows();
   const live = all.filter(isLive);
   const byDate = {};
-  for (const r of live) byDate[r.prog.period_end] =
-    (byDate[r.prog.period_end] || 0) + r.prog.remaining_cents;
+  for (const r of live) {
+    const totals = byDate[r.prog.period_end] ??= {};
+    totals[currencyOf(r)] = (totals[currencyOf(r)] || 0) + r.prog.remaining_cents;
+  }
   const soonest = Object.keys(byDate).sort()[0];
-  $("headline").textContent = soonest ? money(byDate[soonest]) : "$0";
+  $("headline").textContent = soonest ? formatTotals(byDate[soonest]) : money(0);
   $("headline-sub").textContent = soonest
     ? `expiring by ${soonest} · tracked credits only`
     : "nothing tracked is expiring";
@@ -277,8 +301,7 @@ function render() {
       .filter((r) => r.prog.period_end && r.prog.period_end <= endIso)
       .sort((a, b) => a.prog.period_end.localeCompare(b.prog.period_end)
         || b.prog.remaining_cents - a.prog.remaining_cents);
-    const total = due.reduce((s, r) => s + r.prog.remaining_cents, 0);
-    html = `<div class="panel"><strong>${money(total)}</strong>
+    html = `<div class="panel"><strong>${formatTotals(totalsByCurrency(due))}</strong>
       <span class="muted">expiring by ${endIso} ·
       rows clear automatically when a credit posts — no check-off</span>`
       + due.map((r) => benefitRow(r, true)).join("") + "</div>";
@@ -287,11 +310,11 @@ function render() {
       const cards = ledger.cards.filter((c) => c.product_id === product.id);
       const productRows = all.filter((r) => r.product.id === product.id && matches(r));
       if (!productRows.length) continue;
-      const expiring = productRows.filter(isLive)
-        .reduce((s, r) => s + r.prog.remaining_cents, 0);
+      const expiring = formatTotals(
+        totalsByCurrency(productRows.filter(isLive)));
       html += `<div class="product"><h2>${esc(product.name)}
         <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
-        <span class="muted">${money(expiring)} expiring</span></div>`;
+        <span class="muted">${expiring} expiring</span></div>`;
       for (const card of cards) {
         const cardRows = productRows.filter((r) => r.card.id === card.id);
         if (!cardRows.length) continue;

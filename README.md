@@ -100,6 +100,14 @@ hidden:
 - Targeted issuer offers are invisible until redeemed.
 - Points/miles balances are out of scope.
 
+## Contributing
+
+WrenDeck is spec-driven: `SKILL.md` and `references/` are the source
+of truth for behavior. A behavior change updates the spec section
+first, then the code, then tests proving it — all in the same PR,
+with the spec sections cited in the PR description. See `AGENTS.md`
+for the full rules, including PR evidence requirements.
+
 ## License
 
 MIT — see `LICENSE`. Copyright (c) 2026 WrenLab LLC.

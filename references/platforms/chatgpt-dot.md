@@ -13,8 +13,10 @@ server required, and no other user's financial data is ever held.
   requires, versus conversational summaries. Run the first-run
   capability check and degrade honestly if only summaries are
   available.
-- **Ledger:** `ledger.json` on the dot's cloud computer, in the
-  skill's working folder.
+- **Ledger:** `ledger.json` on the dot's own computer, in the
+  skill's working folder — agent-local storage only. Never copy it
+  to Drive, email, or any other server; if no durable agent-local
+  store is available, report durable tracking unavailable instead.
 - **Daily check:** the dot's scheduled work, same quiet rules.
 - **Overview:** generate/host the overview from
   `../../assets/overview-template.html` with the user's ledger, or

@@ -17,6 +17,40 @@ platform under `references/platforms/`.
 - Sample/fixture data must be obviously fake (Example Bank, 4242-style
   last fours, example.com sources).
 
+## Spec-driven development
+
+`SKILL.md` and `references/` are the spec and the source of truth for
+behavior; `scripts/`, `assets/`, and tests implement it. Every
+behavior change follows this order, in the same PR:
+
+1. **Spec first.** Change the spec section that defines the behavior
+   (`SKILL.md` for core rules, the relevant `references/*.md` for
+   detail, `references/ledger.schema.json` for ledger shape) and cite
+   the changed sections in the PR description's Spec section.
+2. **Then code.** Implement exactly what the spec now says — no
+   behavior that exists only in code.
+3. **Then tests.** Add or update tests/fixtures that prove the new
+   behavior, including the edge case that motivated it.
+
+Code/spec drift in either direction is a review finding. If the spec
+is wrong, change the spec explicitly in the same PR with the
+rationale stated — never silently diverge, and never "fix" code to
+match a spec statement you believe is wrong without flagging it.
+Pure refactors/docs with no behavior change say so in the PR's Spec
+section instead.
+
+## Pull requests
+
+Every PR description must include evidence, not just a summary:
+
+- Screenshots of the overview/UI rendered from the fake sample ledger
+  (never a real ledger) for any change touching `assets/` or the UI
+  spec — before/after when behavior changes.
+- Test evidence: the `python3 tests/run_tests.py` result, and for
+  matching/computation changes the fixture numbers before and after.
+- A short "known limits / not verified" section when something could
+  not be checked (e.g. a platform's structured data access).
+
 ## Code Review Rules
 
 Flag each of the following as a review finding. Safe paths are given so
@@ -53,6 +87,12 @@ fixes stay small.
    a benefit used/done in a way that can contradict transaction
    ground truth. Expiry rows clear only from transaction evidence or
    ignoring the benefit.
+8. **Spec drift.** Flag behavior changes in `scripts/`, `assets/`, or
+   adapters without the corresponding spec update (`SKILL.md` /
+   `references/`) and tests in the same PR, and flag any spec
+   statement contradicted by the code, scripts, or template. Safe
+   path: spec section first, then code, then a test proving it (see
+   "Spec-driven development" above).
 
 Also flag: tracking or asking about enrollment status; ignored or
 untrackable benefits entering totals/alerts; untrackable benefits

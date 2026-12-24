@@ -40,7 +40,10 @@ how to render the overview). Detail lives in `references/`:
 
 ## Ledger
 
-Keep state in one `ledger.json` (location per platform adapter),
+Keep state in one `ledger.json` in agent-local storage only
+(location per platform adapter; never a cloud drive, email, or any
+server — if a platform has no durable agent-local store, report
+durable tracking unavailable instead of falling back),
 conforming to `references/ledger.schema.json`. Money is integer cents;
 dates are ISO dates. Dedupe the same card seen through two connector
 logins by issuer + last four + account type, silently. Different last
