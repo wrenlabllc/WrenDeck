@@ -90,12 +90,19 @@ def validate(ledger):
                     if inst.get("confidence") not in CONFIDENCE | {None}:
                         err(f"product {pid}: identity.{field}.confidence invalid")
         image_ref = p.get("image_ref")
-        if image_ref is not None and (
-            not isinstance(image_ref, str) or not image_ref.strip()
-            or re.match(r"(https?:)?//", image_ref.strip(), re.I)
+        if image_ref is not None and not (
+            isinstance(image_ref, str) and (
+                re.fullmatch(
+                    r"data:image/(png|jpeg|gif|webp|svg\+xml);base64,"
+                    r"[A-Za-z0-9+/]+={0,2}", image_ref)
+                or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", image_ref)
+            ) and not re.match(r"(https?:)?//", image_ref, re.I)
         ):
-            # Local reference only (data:image URI or host-local id):
-            # a remote URL would make renderers fetch user imagery
+            # Local reference only, in exactly two forms: a strict
+            # base64 data:image URI, or a host-local identifier
+            # token. Anything else (remote/protocol-relative URL,
+            # whitespace, quotes, parentheses, entity-encoded
+            # delimiters) could make renderers fetch user imagery
             # over the network, which the privacy rules forbid.
             err(f"product {pid}: image_ref must be a non-empty local "
                 "reference, never a remote URL")

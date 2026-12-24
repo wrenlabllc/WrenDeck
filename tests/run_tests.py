@@ -769,6 +769,19 @@ def test_product_image_local_only_and_product_level():
     ledger["products"][0]["image_ref"] = "https://example.com/card.png"
     errors = validate_ledger.validate(ledger)
     assert any("image_ref" in e for e in errors), errors
+    # Host-local identifier token is the other valid form.
+    ledger["products"][0]["image_ref"] = "host-images/example-travel"
+    assert validate_ledger.validate(ledger) == []
+    # Entity-encoded delimiters must not smuggle a remote url(...)
+    # past the local-only guard once HTML decoding runs.
+    ledger["products"][0]["image_ref"] = (
+        'data:image/png;x&quot;&#41;,url&#40;'
+        'https://example.com/card.png&#41;,url&#40;&quot;data:image/png;x')
+    errors = validate_ledger.validate(ledger)
+    assert any("image_ref" in e for e in errors), errors
+    ledger["products"][0]["image_ref"] = "//example.com/card.png"
+    errors = validate_ledger.validate(ledger)
+    assert any("image_ref" in e for e in errors), errors
     schema = json.loads((ROOT / "references" / "ledger.schema.json").read_text(
         encoding="utf-8"))
     assert "image_ref" in schema["$defs"]["product"]["properties"]
@@ -809,12 +822,46 @@ if (html.includes("has-image") || !html.includes("Add card image"))
   throw new Error("removal did not restore default: " + html);
 if (JSON.stringify(hostCall) !== '["example-travel",null]')
   throw new Error("host hook not called on removal: " + hostCall);
-// Remote refs never render as a fetched background.
+// Remote refs never render as a fetched background. (Clear the
+// stored override first so it cannot mask the loaded ref.)
 delete window.WrenDeckPersistImage;
+delete store["wrendeck-product-images"];
 data.products[0].image_ref = "https://example.com/card.png";
 loadLedger(data);
-if ($("content").innerHTML.includes("example.com/card.png"))
+if ($("content").innerHTML.includes("example.com/card.png")
+    || $("content").innerHTML.includes("has-image"))
   throw new Error("remote image ref rendered");
+// Entity-encoded delimiters decode in HTML attributes; the strict
+// data-URI form must reject them before interpolation.
+data.products[0].image_ref =
+  'data:image/png;x&quot;&#41;,url&#40;https://example.com/card.png'
+  + '&#41;,url&#40;&quot;data:image/png;x';
+loadLedger(data);
+if ($("content").innerHTML.includes("example.com/card.png")
+    || $("content").innerHTML.includes("has-image"))
+  throw new Error("entity-encoded remote image ref rendered");
+// No-benefit product faces render the image too, with the style
+// attribute closed before the scrim markup.
+const noBenefits = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+noBenefits.products[0].benefits = [];
+noBenefits.products[0].image_ref = "data:image/png;base64,iVBORw0KGgo=";
+loadLedger(noBenefits);
+html = $("content").innerHTML;
+if (!html.includes('has-image" style="background-image:'
+      + 'url(&quot;data:image/png;base64,iVBORw0KGgo=&quot;)">'
+      + '<span class="scrim"></span>')
+    || !html.includes("no trackable benefits"))
+  throw new Error("no-benefit face image markup wrong: " + html);
+// Removal without a host hook persists a null sentinel, so
+// reloading a ledger that still carries the image stays removed.
+setProductImage("example-travel", null);
+if (JSON.parse(store["wrendeck-product-images"])["example-travel"] !== null)
+  throw new Error("removal sentinel not persisted: "
+    + store["wrendeck-product-images"]);
+const reloaded = JSON.parse(JSON.stringify(noBenefits));
+loadLedger(reloaded);
+if ($("content").innerHTML.includes("has-image"))
+  throw new Error("removed image reappeared on reload");
 console.log("ok");
 """)
     if out is not None:
@@ -828,9 +875,21 @@ def test_expand_collapse_layering_no_snap():
     html = (ROOT / "assets" / "overview-template.html").read_text(
         encoding="utf-8")
     face = re.search(r"\.cardface \{([^}]*)\}", html).group(1)
-    panel = re.search(r"\.card-panel \{([^}]*)\}", html).group(1)
+    # Effective styles, not just declaration text: the specialized
+    # two-class rule must come after the generic .panel rule (whose
+    # margin/padding shorthand would otherwise override the tuck at
+    # equal specificity), so margin-top:-16px / padding-top:32px are
+    # what an expanded .panel.card-panel actually computes to, and
+    # clearing inline animation styles lands on those same values.
+    generic = re.search(r"(?m)^  \.panel \{", html)
+    specialized = re.search(r"\.panel\.card-panel \{([^}]*)\}", html)
+    assert generic and specialized, "panel rules missing"
+    assert generic.start() < specialized.start(), \
+        "card-panel tuck rule must follow .panel to win the cascade"
+    panel = specialized.group(1)
     assert "z-index:2" in face, face
     assert "z-index:1" in panel and "margin-top:-16px" in panel, panel
+    assert "padding-top:32px" in panel, panel
     assert "transition:height" in panel and "opacity" not in panel, panel
     out = run_template_js("""
 todayOverride = "2026-02-15";

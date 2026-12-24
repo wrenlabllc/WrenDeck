@@ -69,19 +69,30 @@ Key rules:
 - **Custom card image is product-level.** A product may carry an
   optional `image_ref`: a user-supplied image shown on every card
   face of that product instead of the default illustration, with
-  removal restoring the default. It is a local reference only —
-  an inline `data:image/…` URI or a host-local identifier the
-  rendering host resolves from agent-local storage. It is never a
-  remote URL: renderers must not fetch an image over the network
-  to draw a face, and the image is never sent to a server (it is
-  user data, under the same rule as the ledger). Persistence
-  mirrors the tracked selection: the template hands changes to the
-  host via `window.WrenDeckPersistImage(product_id, image_ref)`
-  (`null` on removal) when provided, otherwise keeps a
-  `{product_id: image_ref}` map in localStorage
-  (`wrendeck-product-images`) and re-applies it on load; the
-  localStorage fallback is read only when no host hook exists, so
-  a stale fallback never overrides the host-persisted image.
+  removal restoring the default. It is a local reference only,
+  in exactly one of two forms: a complete inline
+  `data:image/(png|jpeg|gif|webp|svg+xml);base64,…` URI (strict
+  base64 payload, no other parameters), or a host-local
+  identifier token (`[A-Za-z0-9][A-Za-z0-9._:/-]*`) the rendering
+  host resolves from agent-local storage. Anything else —
+  remote or protocol-relative URLs, whitespace, quotes,
+  parentheses, or HTML-entity-encoded delimiters that could
+  decode into a remote `url(…)` when interpolated into markup —
+  is invalid and must never render. Renderers must not fetch an
+  image over the network to draw a face, and the image is never
+  sent to a server (it is user data, under the same rule as the
+  ledger). Persistence mirrors the tracked selection: the
+  template hands changes to the host via
+  `window.WrenDeckPersistImage(product_id, image_ref)` (`null`
+  on removal) when provided, otherwise keeps a
+  `{product_id: image_ref_or_null}` map in localStorage
+  (`wrendeck-product-images`) and re-applies it on load, where a
+  `null` value is an explicit removal sentinel that deletes any
+  `image_ref` present in the loaded ledger (so removal is
+  durable across reloads of that ledger, not just absence of an
+  override); the localStorage fallback is read only when no host
+  hook exists, so a stale fallback never overrides the
+  host-persisted image.
 - Ignored benefits (`tracked: false`) and untrackable benefits stay in
   the ledger so search can label them; they are excluded from totals
   and alerts.

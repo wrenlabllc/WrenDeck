@@ -46,12 +46,6 @@
     background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,0) 45%,
                                rgba(0,0,0,0) 55%,rgba(0,0,0,.55)); }
   .cardface > :not(.scrim) { position:relative; z-index:1; }
-  .card-panel { position:relative; z-index:1; margin-top:-16px;
-                padding-top:32px; overflow:hidden;
-                transition:height .32s ease, margin-top .32s ease,
-                           padding-top .32s ease; }
-  @media (prefers-reduced-motion: reduce) {
-    .card-panel { transition:none; } }
   .image-controls { display:inline-flex; gap:6px; align-items:center; }
   .image-controls button, .image-controls label {
     border:1px solid var(--line); background:var(--card); color:var(--ink);
@@ -67,6 +61,17 @@
     font-size:.85rem; }
   .panel { background:var(--card); border:1px solid var(--line);
            border-radius:16px; padding:16px; margin-top:10px; }
+  /* After .panel and more specific, so the tuck (negative margin,
+     padding-top clearing the face overlap) is the effective style
+     of an expanded card panel — .panel's margin/padding shorthand
+     must not override it, or the panel starts below the face and
+     clearing inline animation styles snaps padding 32px -> 16px. */
+  .panel.card-panel { position:relative; z-index:1; margin-top:-16px;
+                padding-top:32px; overflow:hidden;
+                transition:height .32s ease, margin-top .32s ease,
+                           padding-top .32s ease; }
+  @media (prefers-reduced-motion: reduce) {
+    .panel.card-panel { transition:none; } }
   .fee { display:flex; justify-content:space-between; gap:12px;
          font-size:.92rem; margin-bottom:12px; }
   .fee-timeline { display:flex; align-items:center; gap:8px;
@@ -160,9 +165,12 @@
    fetched and the image is never sent to a server. Changes go to
    window.WrenDeckPersistImage(product_id, image_ref) (null on
    removal) when the host provides it, otherwise a
-   {product_id: image_ref} map in localStorage
+   {product_id: image_ref_or_null} map in localStorage
    ("wrendeck-product-images"), re-applied on load only when no
-   host hook exists — same stale-fallback rule as the selection. */
+   host hook exists — same stale-fallback rule as the selection.
+   A null value is an explicit removal sentinel: it deletes any
+   image_ref in the loaded ledger, so removal survives reloading
+   that ledger instead of the image reappearing. */
 const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
   schema_version: 1,
   person: { id: "sample-person", display_name: "Sample User" },
@@ -461,13 +469,20 @@ const IMAGE_KEY = "wrendeck-product-images";
 /* Only inline image data renders directly; anything else (a
    host-local identifier) is the host's to resolve, and a remote
    URL is never fetched. */
+/* Strict complete form only: a looser prefix check let
+   entity-encoded delimiters (e.g. &quot; / &#41;) decode during
+   HTML attribute parsing into a second, remote url(...). */
 const safeImageRef = (ref) => typeof ref === "string"
-  && /^data:image\/(png|jpeg|gif|webp|svg\+xml);/.test(ref)
-  && !/["'()\\\s]/.test(ref) ? ref : null;
+  && /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/
+       .test(ref) ? ref : null;
+/* Returns the closing quote of the class attribute plus, when an
+   image renders, a complete closed style attribute. Call sites
+   append only ">" — both of them, identically. */
 function faceAttrs(product) {
   const img = safeImageRef(product.image_ref);
-  return img ? ` has-image" style="background-image:url(&quot;${img}&quot;)`
-             : '"';
+  return img
+    ? ` has-image" style="background-image:url(&quot;${esc(img)}&quot;)"`
+    : '"';
 }
 const faceScrim = (product) =>
   safeImageRef(product.image_ref) ? '<span class="scrim"></span>' : "";
@@ -488,7 +503,7 @@ function persistProductImage(productId, ref) {
   let map = {};
   try { map = JSON.parse(localStorage.getItem(IMAGE_KEY) || "{}"); }
   catch { map = {}; }
-  if (ref) map[productId] = ref; else delete map[productId];
+  map[productId] = ref || null;  // null = explicit removal sentinel
   try { localStorage.setItem(IMAGE_KEY, JSON.stringify(map)); }
   catch { /* storage unavailable: image lives in memory only */ }
 }
@@ -505,8 +520,10 @@ function applyStoredImages() {
   try { map = JSON.parse(localStorage.getItem(IMAGE_KEY) || "null"); }
   catch { map = null; }
   if (!map) return;
-  for (const p of ledger.products)
+  for (const p of ledger.products) {
     if (typeof map[p.id] === "string") p.image_ref = map[p.id];
+    else if (map[p.id] === null) delete p.image_ref;  // removal sentinel
+  }
 }
 function render() {
   const all = rows();
@@ -615,7 +632,7 @@ function render() {
           ? `Harvested ${money(card.harvested_cents)}${card.harvested_partial ? " (partial)" : ""}`
           : "Harvested not computed";
         html += `<div class="cardstack">
-          <div class="cardface${expanded ? "" : " collapsed"}${faceAttrs(product)}">${faceScrim(product)}
+          <div class="cardface${expanded ? "" : " collapsed"}${faceAttrs(product)}>${faceScrim(product)}
           <div>${esc(product.name)}</div>
           <div class="num">•••• ${esc(card.last_four)}</div>
           <div>${esc(product.identity?.issuing_bank?.name || "")} ·
