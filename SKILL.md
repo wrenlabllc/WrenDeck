@@ -120,6 +120,14 @@ directly. In short:
   the dining credit").
 - Alert content: amount, benefit, card last four, expiry, one line of
   context. Record sent alerts in the ledger so nothing repeats.
+- **Sunset (retirement) alerts:** when research (TTL refresh or
+  anomaly-triggered) finds a tracked benefit announced to end/retire
+  on a future date, alert once when first detected: benefit, card
+  last four, last usable date, remaining amount, source. Record it
+  in sent-alerts so it never repeats. The final usable period then
+  follows the normal 7-day/2-day expiry thresholds. A benefit found
+  already ended is marked ended, excluded from totals/alerts,
+  history kept, and noted once.
 - Never alert on ignored, fully used, or untrackable benefits.
 - The same daily check watches for new card accounts, definition
   anomalies, and upcoming annual fees. Otherwise it stays silent.

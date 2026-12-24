@@ -13,7 +13,7 @@ from datetime import date, datetime
 
 PERIODS = {"monthly", "quarterly", "semiannual", "annual"}
 STATES = {"unused", "partial", "used", "pending", "unknown"}
-ALERT_KINDS = {"expiry_7d", "expiry_2d", "annual_fee_30d", "new_card", "new_benefit"}
+ALERT_KINDS = {"expiry_7d", "expiry_2d", "annual_fee_30d", "new_card", "new_benefit", "sunset"}
 CONFIDENCE = {"high", "medium", "low"}
 
 

@@ -976,6 +976,24 @@ console.log("ok");
         assert out.strip() == "ok"
 
 
+def test_validator_accepts_sunset_alert_kind():
+    # Sunset (benefit retiring) alerts are recorded once in
+    # alerts_sent so they never repeat; schema + validator must
+    # accept the kind within schema v1.
+    ledger = copy.deepcopy(LEDGER)
+    card = ledger["cards"][0]
+    benefit = ledger["products"][0]["benefits"][0]
+    ledger["alerts_sent"].append({
+        "id": "sunset-test", "card_id": card["id"],
+        "benefit_id": benefit["id"], "period_end": "2027-06-30",
+        "kind": "sunset", "sent_at": "2026-12-24T00:00:00Z"})
+    assert validate_ledger.validate(ledger) == []
+    schema = json.loads((ROOT / "references" / "ledger.schema.json")
+                        .read_text(encoding="utf-8"))
+    kinds = schema["$defs"]["alert"]["properties"]["kind"]["enum"]
+    assert "sunset" in kinds, kinds
+
+
 def main():
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

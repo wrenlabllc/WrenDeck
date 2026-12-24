@@ -83,11 +83,18 @@ between issuers.
 
 - Conflicting amounts across sources: flag it, show both, ask.
 - New benefit found at refresh: one prompt to track it (default yes).
+- Benefit announced to retire (sunset): when a research pass first
+  finds a tracked benefit with a future `effective_end`, alert the
+  user once — benefit, card last four, last usable date, remaining
+  amount, source — and record a `sunset` entry in `alerts_sent` so
+  it never repeats. The final usable period follows the normal
+  7-day/2-day expiry thresholds.
 - Benefit ended: mark `status: "ended"` with `effective_end` set to
   the last usable date, keep history, and exclude it from totals,
   alerts, and the expiry task list. Retract/annotate any sent-alert
   record for it so no escalation fires. A benefit whose
   `effective_end` has passed is treated as ended even if its stored
-  status still says active.
+  status still says active. Note an already-ended benefit to the
+  user once when first detected.
 - Never invent a definition to fill a gap. A product whose benefits
   cannot be verified is shown as such, with retry/skip offered.

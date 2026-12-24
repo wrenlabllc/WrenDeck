@@ -35,7 +35,9 @@ cards[]               progress lives here, per individual card
                       state, evidence transactions, and optional
                       eligible_spend_cents (spend toward a benefit's
                       spend threshold; absent = not computed, not zero)
-alerts_sent[]         what was alerted, so nothing repeats
+alerts_sent[]         what was alerted, so nothing repeats; kind
+                      includes `sunset` (one-time benefit-retirement
+                      alert, period_end = last usable date)
 declined_cards[]      connector refs the user declined to track
 ```
 
