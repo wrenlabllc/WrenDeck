@@ -994,6 +994,61 @@ def test_validator_accepts_sunset_alert_kind():
     assert "sunset" in kinds, kinds
 
 
+def test_effective_end_bounds_final_period():
+    # Quarterly dining retiring 2026-02-20: before retirement the
+    # computed period_end and expiring total key on 2026-02-20, not
+    # the reset date 2026-03-31; after retirement the final bounded
+    # period is retained, never a later reset period.
+    ledger = copy.deepcopy(LEDGER)
+    ledger["products"][0]["benefits"][0]["effective_end"] = "2026-02-20"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"],
+                                   date(2026, 2, 15))
+    entry = benefit_of(result, "card-example-4242", "dining-credit")
+    assert (entry["period_start"], entry["period_end"]) == (
+        "2026-01-01", "2026-02-20"), entry
+    assert result["expiring_by_date"].get("2026-02-20") == 3000, result
+    assert "2026-03-31" not in result["expiring_by_date"]
+    # After retirement, even in a later quarter: final period kept.
+    result = compute_usage.compute(ledger, FIXTURE["transactions"],
+                                   date(2026, 4, 15))
+    entry = benefit_of(result, "card-example-4242", "dining-credit")
+    assert entry["status"] == "ended"
+    assert (entry["period_start"], entry["period_end"]) == (
+        "2026-01-01", "2026-02-20"), entry
+    assert "2026-02-20" not in result["expiring_by_date"]
+    assert "2026-06-30" not in result["expiring_by_date"]
+
+
+def test_template_not_yet_available_and_keyboard_image_picker():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits[0].effective_start = "2026-03-01";
+loadLedger(data);
+const dining = rows().find((r) => r.benefit.id === "dining-credit");
+if (!isNotYet(dining.benefit) || isLive(dining))
+  throw new Error("future effective_start benefit is live");
+if ($("headline").textContent.includes("$30"))
+  throw new Error("unavailable value in headline: " + $("headline").textContent);
+const html = $("content").innerHTML;
+if (!html.includes("Dining credit") || !html.includes("starts 2026-03-01"))
+  throw new Error("not-yet row not retained/labeled: " + html);
+tab = "todo"; frame = "quarter"; render();
+if ($("content").innerHTML.includes("Dining credit"))
+  throw new Error("not-yet row in To do");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+    # File input must stay keyboard-focusable: no display:none on it,
+    # visually-hidden styling plus a focus-within ring on the label.
+    html = (ROOT / "assets" / "overview-template.html").read_text(
+        encoding="utf-8")
+    assert '.image-controls input[type="file"] { display:none; }' not in html
+    assert "label:focus-within" in html
+    assert 'opacity:0' in html
+
+
 def main():
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]

@@ -81,7 +81,11 @@ each platform renders the same content natively.
   BMP or AVIF) or a data URI that fails the strict form is
   rejected with visible feedback, the previous image stays in
   place, and nothing is handed to the host persistence hook or
-  the localStorage fallback.
+  the localStorage fallback. The add/replace control is keyboard
+  reachable and activatable: the file input stays in keyboard
+  navigation (visually hidden, never `display:none`) with a
+  visible focus indication on its label, so Tab reaches it and
+  keyboard activation opens the picker.
 - **Per card, expanded:** harvested-vs-fee capsule, fee line
   ("Fee $Y · charged Nov 6") with a slim 12-segment month-tick
   timeline toward the next fee, benefit rows, and fully-used benefits
@@ -142,6 +146,11 @@ each platform renders the same content natively.
   its `effective_end` is history, not available value: excluded
   from the headline, aggregates, To do, and alerts, retained in
   Overview greyed and labeled "ended" with its end date.
+- **Not-yet-available benefits** — a benefit whose
+  `effective_start` is still in the future is not usable value
+  yet: excluded from the headline, aggregates, To do, and
+  alerts (mirroring computation), retained in Overview labeled
+  with its start date.
 - **Expired progress** — a benefit whose current period has already
   ended is history, not available value: excluded from the headline,
   aggregates, and To do (whose frames are bounded below by today),

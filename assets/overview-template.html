@@ -50,7 +50,13 @@
   .image-controls button, .image-controls label {
     border:1px solid var(--line); background:var(--card); color:var(--ink);
     border-radius:999px; padding:4px 11px; cursor:pointer; font-size:.82rem; }
-  .image-controls input[type="file"] { display:none; }
+  /* Visually hidden but keyboard-focusable (never display:none,
+     which removes it from Tab order); focus ring shows on label. */
+  .image-controls label { position:relative; }
+  .image-controls input[type="file"] { position:absolute; inset:0;
+    width:100%; height:100%; opacity:0; cursor:pointer; }
+  .image-controls label:focus-within {
+    outline:2px solid var(--accent, currentColor); outline-offset:2px; }
   .cardface .num { letter-spacing:.14em; font-size:1.05rem; }
   /* Wallet stack: collapsed cards tuck behind as compact faces. */
   .cardface.collapsed { aspect-ratio:auto; max-height:none;
@@ -297,8 +303,12 @@ const isExpired = (r) => Boolean(r.prog.period_end)
    mid-year) even if status still says active. History only. */
 const isEnded = (b) => b.status === "ended"
   || Boolean(b.effective_end) && b.effective_end < todayIso();
+/* Not yet available: effective_start is the first usable date. */
+const isNotYet = (b) => Boolean(b.effective_start)
+  && b.effective_start > todayIso();
 const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
-  && !isEnded(r.benefit) && r.card.status !== "archived"
+  && !isEnded(r.benefit) && !isNotYet(r.benefit)
+  && r.card.status !== "archived"
   && !r.prog.missing && !isExpired(r)
   && r.prog.remaining_cents > 0 && r.prog.state !== "unknown";
 function identityText(p) {
@@ -334,6 +344,8 @@ function pill(r) {
   if (r.card.status === "archived") return '<span class="pill">archived</span>';
   if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
   if (isEnded(r.benefit)) return '<span class="pill">ended</span>';
+  if (isNotYet(r.benefit))
+    return `<span class="pill">starts ${esc(r.benefit.effective_start)}</span>`;
   if (isExpired(r)) return '<span class="pill">expired</span>';
   if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
   if (r.prog.state === "used" && r.prog.remaining_cents === 0)
@@ -380,8 +392,8 @@ function benefitRow(r, showCard) {
     ? `${esc(r.benefit.name)} · ${esc(r.product.name)} •••• ${esc(r.card.last_four)}`
     : esc(r.benefit.name);
   const greyed = r.benefit.untrackable || !r.benefit.tracked
-    || isEnded(r.benefit) || r.card.status === "archived"
-    || isExpired(r);
+    || isEnded(r.benefit) || isNotYet(r.benefit)
+    || r.card.status === "archived" || isExpired(r);
   const cur = currencyOf(r);
   // Fully used: collapse to one compact completed line — no capsule,
   // no days-left/urgency pill; nothing is left to claim.

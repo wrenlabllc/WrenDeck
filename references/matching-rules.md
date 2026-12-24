@@ -66,8 +66,16 @@ posted but value remains.
   `effective_end` date) stay in the ledger for history but never
   enter expiring totals, the headline, the expiry task list, or
   alerts. The final usable period is the one containing
-  `effective_end`; never compute a later period from the reset
-  rule for a discontinued benefit.
+  `effective_end`, bounded by it: the computed `period_end` is
+  `min(reset period end, effective_end)`, expiring totals and
+  expiry windows key on that bounded date (so the final 7-day /
+  2-day windows fire before the benefit disappears), and
+  transactions after `effective_end` never count. Computing
+  after retirement retains that final bounded period instead of
+  generating a later reset period. Symmetrically, a benefit
+  before its `effective_start` is not yet available: it never
+  enters totals, and its first usable period is bounded below
+  by `effective_start`.
 - Archived cards (`status: "archived"`) likewise keep history but
   never enter active totals, the headline, the expiry task list, or
   alerts.
