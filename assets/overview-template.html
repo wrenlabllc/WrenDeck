@@ -293,8 +293,12 @@ function rows() {  // flattened benefit rows joined product+card+progress
    Overview labeled expired. ISO date strings compare correctly. */
 const isExpired = (r) => Boolean(r.prog.period_end)
   && r.prog.period_end < todayIso();
+/* Ended: stored status, or past effective_end (discontinued
+   mid-year) even if status still says active. History only. */
+const isEnded = (b) => b.status === "ended"
+  || Boolean(b.effective_end) && b.effective_end < todayIso();
 const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
-  && r.benefit.status !== "ended" && r.card.status !== "archived"
+  && !isEnded(r.benefit) && r.card.status !== "archived"
   && !r.prog.missing && !isExpired(r)
   && r.prog.remaining_cents > 0 && r.prog.state !== "unknown";
 function identityText(p) {
@@ -329,7 +333,7 @@ function matches(r) {
 function pill(r) {
   if (r.card.status === "archived") return '<span class="pill">archived</span>';
   if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
-  if (r.benefit.status === "ended") return '<span class="pill">ended</span>';
+  if (isEnded(r.benefit)) return '<span class="pill">ended</span>';
   if (isExpired(r)) return '<span class="pill">expired</span>';
   if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
   if (r.prog.state === "used" && r.prog.remaining_cents === 0)
@@ -376,14 +380,14 @@ function benefitRow(r, showCard) {
     ? `${esc(r.benefit.name)} · ${esc(r.product.name)} •••• ${esc(r.card.last_four)}`
     : esc(r.benefit.name);
   const greyed = r.benefit.untrackable || !r.benefit.tracked
-    || r.benefit.status === "ended" || r.card.status === "archived"
+    || isEnded(r.benefit) || r.card.status === "archived"
     || isExpired(r);
   const cur = currencyOf(r);
   // Fully used: collapse to one compact completed line — no capsule,
   // no days-left/urgency pill; nothing is left to claim.
   if (r.prog.state === "used" && r.prog.remaining_cents === 0) {
     const notes = [r.card.status === "archived" ? "archived" : "",
-      r.benefit.status === "ended" ? "ended" : "",
+      isEnded(r.benefit) ? "ended" : "",
       !r.benefit.tracked ? "ignored" : "",
       isExpired(r) ? "expired" : ""].filter(Boolean);
     return `<div class="completed-row${greyed ? " greyed" : ""}">
@@ -602,7 +606,7 @@ function render() {
           <span class="grow">${esc(b.name)}
             <span class="muted">· ${money(b.amount_cents, b.currency || "USD")} / ${esc(b.period)}</span></span>
           ${b.untrackable ? '<span class="pill">can\'t track</span>' : ""}
-          ${b.status === "ended" ? '<span class="pill">ended</span>' : ""}
+          ${isEnded(b) ? '<span class="pill">ended</span>' : ""}
         </label>`;
       }
       html += "</div>";

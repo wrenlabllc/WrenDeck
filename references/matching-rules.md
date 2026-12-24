@@ -62,8 +62,12 @@ posted but value remains.
   with no anchor, or an untrackable benefit — omit
   `eligible_spend_cents` entirely; emitting `0` would falsely claim
   the transactions were evaluated and none qualified.
-- Ended benefits (`status: "ended"`) stay in the ledger for history
-  but never enter expiring totals, the headline, or alerts.
+- Ended benefits (`status: "ended"`, or past their
+  `effective_end` date) stay in the ledger for history but never
+  enter expiring totals, the headline, the expiry task list, or
+  alerts. The final usable period is the one containing
+  `effective_end`; never compute a later period from the reset
+  rule for a discontinued benefit.
 - Archived cards (`status: "archived"`) likewise keep history but
   never enter active totals, the headline, the expiry task list, or
   alerts.

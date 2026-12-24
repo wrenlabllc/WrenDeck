@@ -138,6 +138,10 @@ each platform renders the same content natively.
   including the hero headline and aggregates (a filtered view never
   advertises another issuer's value); alias-aware (issuing bank,
   co-brand partner, program, network, aliases all match).
+- **Ended benefits** — a benefit with `status: "ended"` or past
+  its `effective_end` is history, not available value: excluded
+  from the headline, aggregates, To do, and alerts, retained in
+  Overview greyed and labeled "ended" with its end date.
 - **Expired progress** — a benefit whose current period has already
   ended is history, not available value: excluded from the headline,
   aggregates, and To do (whose frames are bounded below by today),

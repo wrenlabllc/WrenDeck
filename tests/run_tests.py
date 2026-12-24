@@ -93,6 +93,28 @@ def test_ended_benefit_excluded_from_totals():
         "amount_cents": 6000, "by": "2026-12-31", "currency": "USD"}
 
 
+def test_effective_end_past_is_ended_despite_active_status():
+    # Motivating edge case: benefit discontinued mid-year; stored
+    # status still active, reset rule would infer a later period.
+    ledger = copy.deepcopy(LEDGER)
+    dining = ledger["products"][0]["benefits"][0]
+    dining["effective_end"] = "2026-01-31"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    entry = benefit_of(result, "card-example-4242", "dining-credit")
+    assert entry["status"] == "ended"  # retained for history
+    assert "2026-03-31" not in result["expiring_by_date"]
+    assert result["headline"] == {
+        "amount_cents": 6000, "by": "2026-12-31", "currency": "USD"}
+
+
+def test_validator_rejects_inverted_effective_dates():
+    ledger = copy.deepcopy(LEDGER)
+    b = ledger["products"][0]["benefits"][0]
+    b["effective_start"], b["effective_end"] = "2026-06-01", "2026-01-01"
+    errors = validate_ledger.validate(ledger)
+    assert any("effective_end before effective_start" in e for e in errors), errors
+
+
 def test_anniversary_reset_uses_anchor():
     assert compute_usage.period_bounds(
         "annual", date(2026, 2, 15), reset="anniversary",

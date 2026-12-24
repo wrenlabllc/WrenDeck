@@ -147,7 +147,17 @@ def compute(ledger, txns, as_of):
                 state = "unused"
             remaining = max(amount - claimed, 0)
             currency = benefit.get("currency") or "USD"
-            active = benefit.get("status", "active") != "ended"
+            # A benefit past its effective_end is ended even if the
+            # stored status still says active (discontinued mid-year);
+            # one before effective_start is not yet available. Neither
+            # enters expiring totals; history is retained.
+            eff_end = benefit.get("effective_end")
+            eff_start = benefit.get("effective_start")
+            ended = (benefit.get("status", "active") == "ended"
+                     or (eff_end and date.fromisoformat(eff_end) < as_of))
+            not_yet = bool(eff_start
+                           and date.fromisoformat(eff_start) > as_of)
+            active = not ended and not not_yet
             # Archived cards keep their history but generate no active
             # expiry totals or tasks.
             tracked = (benefit.get("tracked", True) and active and card_active
@@ -160,7 +170,7 @@ def compute(ledger, txns, as_of):
                 "name": benefit["name"],
                 "currency": currency,
                 "tracked": benefit.get("tracked", True),
-                "status": benefit.get("status", "active"),
+                "status": "ended" if ended else benefit.get("status", "active"),
                 "untrackable": benefit.get("untrackable", False),
                 "period_start": start.isoformat() if start else None,
                 "period_end": end.isoformat() if end else None,

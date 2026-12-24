@@ -9,8 +9,12 @@ identity fields.
 Per benefit: name, amount, period (monthly / quarterly / semiannual /
 annual), reset rule (calendar vs card anniversary), eligible
 merchants or categories, spend threshold if any, whether it is paid
-outside the card account (untrackable), and the issuer's statement-
-credit label wording if the terms name it.
+outside the card account (untrackable), the issuer's statement-
+credit label wording if the terms name it, and the benefit's
+**effective start/end dates** (`effective_start` / `effective_end`)
+whenever the issuer states them — a benefit can be discontinued
+mid-year, and the final usable period is the one containing
+`effective_end`, never a later period inferred from the reset rule.
 
 Per product identity: issuing bank, co-brand partner, loyalty
 program, network, former/alias names. These power alias-aware search
@@ -42,14 +46,35 @@ Store each institution separately with `source` and `confidence`.
 On conflict or ambiguous variant, show both candidates and ask —
 never pick silently.
 
+## Check for endings and changes, not just current amounts
+
+Current terms alone miss discontinued benefits: a credit removed
+mid-year simply stops appearing, and stale definitions keep
+generating phantom remaining value and false expiry alerts. Every
+research pass must therefore also check for **announced endings and
+changes**: issuer change announcements and updated benefit terms,
+plus reputable reporting of discontinuations, amount changes,
+renames, and newly added benefits. For each tracked benefit,
+confirm it still exists in current issuer terms; a benefit absent
+from current terms at refresh is an anomaly (below), not proof by
+itself — corroborate the ending and its effective date before
+marking it ended. Record announced future changes (end dates,
+amount changes, new eligibility rules) with their effective dates
+so computation can apply them when they take effect.
+
 ## Caching and TTL
 
 Cache definitions in the ledger with `researched_at`, `source`, and
 `ttl_days` (default 90). Re-research when:
 
-- the TTL expires (before computing an overview or alert), or
+- the TTL expires (before computing an overview or alert),
 - an unknown labeled credit posts, a credit exceeds its known cap,
-  or an expected credit stops posting despite a qualifying charge.
+  or an expected credit stops posting despite a qualifying charge,
+- a tracked benefit is absent from current issuer terms at refresh, or
+- the user corrects a definition (e.g. "this benefit ended") — a user
+  correction triggers immediate re-research of that product and a
+  definition update in the same pass; never keep alerting on a
+  definition the user has flagged while waiting for the TTL.
 
 Re-verify identity fields on the same TTL — card portfolios get sold
 between issuers.
@@ -58,6 +83,11 @@ between issuers.
 
 - Conflicting amounts across sources: flag it, show both, ask.
 - New benefit found at refresh: one prompt to track it (default yes).
-- Benefit ended: mark `status: "ended"`, keep history, stop alerting.
+- Benefit ended: mark `status: "ended"` with `effective_end` set to
+  the last usable date, keep history, and exclude it from totals,
+  alerts, and the expiry task list. Retract/annotate any sent-alert
+  record for it so no escalation fires. A benefit whose
+  `effective_end` has passed is treated as ended even if its stored
+  status still says active.
 - Never invent a definition to fill a gap. A product whose benefits
   cannot be verified is shown as such, with retry/skip offered.

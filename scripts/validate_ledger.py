@@ -124,6 +124,14 @@ def validate(ledger):
                 err(f"benefit {pid}/{bid}: reset must be calendar or anniversary")
             if b.get("status", "active") not in {"active", "ended"}:
                 err(f"benefit {pid}/{bid}: status must be active or ended")
+            for field in ("effective_start", "effective_end"):
+                if b.get(field) is not None and not is_date(b[field]):
+                    err(f"benefit {pid}/{bid}: {field} must be an ISO date")
+            if (is_date(b.get("effective_start"))
+                    and is_date(b.get("effective_end"))
+                    and b["effective_end"] < b["effective_start"]):
+                err(f"benefit {pid}/{bid}: effective_end before "
+                    "effective_start")
             if b.get("currency") is not None and not re.fullmatch(
                     r"[A-Z]{3}", b["currency"] if isinstance(b["currency"], str) else ""):
                 err(f"benefit {pid}/{bid}: currency must be a 3-letter code")

@@ -63,6 +63,15 @@ Key rules:
 - Benefit `currency` is a 3-letter code (default `USD`). Amounts in
   different currencies are never summed together; totals group by
   currency (see `matching-rules.md`).
+- Benefit definitions may carry optional `effective_start` /
+  `effective_end` ISO dates (within schema v1; absence means no
+  known bound, existing ledgers stay valid — no version bump, no
+  migration). `effective_end` is the last usable date of a benefit
+  discontinued mid-period-stream: computation and rendering treat
+  a benefit past its `effective_end` as ended (history kept,
+  excluded from totals/alerts/To do) even if `status` still says
+  `active`, and never infer a later period from the reset rule.
+  `effective_end` before `effective_start` is invalid.
 - Card `status` is `active` or `archived`. Archived cards keep their
   records for history but are excluded from active totals, the
   headline, the expiry task list, and alerts.
