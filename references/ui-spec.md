@@ -44,13 +44,29 @@ each platform renders the same content natively.
   per frame, rows sorted by expiry then amount. No manual check-off;
   rows clear from transaction evidence or ignoring.
 - **What I track** — per-product checklist, all checked by default,
-  persisted. This is where ignored benefits are changed.
+  persisted. This is where ignored benefits are changed. Toggling
+  updates the selection for every card of that product and totals
+  everywhere immediately; untrackable benefits are shown labeled
+  "can't track" and are not toggleable. Persistence stores only the
+  selection map `{product_id: {benefit_id: tracked}}` — never the
+  ledger, which is financial data: the host receives it via
+  `window.WrenDeckPersist(selection)` when provided, otherwise the
+  template keeps the map in localStorage (`wrendeck-selection`) and
+  re-applies it on load.
 - **Search** — across benefit name, merchant/keyword, product, issuer,
   last four; ignored and untrackable results labeled with remaining
   amount and expiry where applicable.
-- **Issuer filter chips** — scope Overview, To do, and What I track;
-  alias-aware (issuing bank, co-brand partner, program, network,
-  aliases all match).
+- **Issuer filter chips** — scope Overview, To do, and What I track,
+  including the hero headline and aggregates (a filtered view never
+  advertises another issuer's value); alias-aware (issuing bank,
+  co-brand partner, program, network, aliases all match).
+- **Expired progress** — a benefit whose current period has already
+  ended is history, not available value: excluded from the headline,
+  aggregates, and To do (whose frames are bounded below by today),
+  retained in Overview greyed and labeled "expired".
+- **No-benefit cards** — a detected card whose product has no benefit
+  definitions still renders, greyed, labeled "no trackable
+  benefits", so it is distinguishable from an undetected account.
 
 ## Honesty footer
 

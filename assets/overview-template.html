@@ -51,6 +51,10 @@
   .pill.amber { background:#fef3c7; color:var(--amber); }
   .pill.red { background:#fee2e2; color:var(--red); }
   .greyed { opacity:.55; }
+  .checkrow { display:flex; align-items:center; gap:10px; padding:9px 0;
+              border-top:1px solid var(--line); }
+  .checkrow input { width:18px; height:18px; accent-color:var(--accent); }
+  .checkrow .grow { flex:1; }
   footer { color:var(--muted); font-size:.85rem; margin-top:28px;
            line-height:1.55; }
 </style>
@@ -72,6 +76,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab" data-tab="overview" aria-selected="true">Overview</button>
     <button class="tab" data-tab="todo" aria-selected="false">To do</button>
+    <button class="tab" data-tab="track" aria-selected="false">What I track</button>
   </nav>
   <div id="todo-frames" hidden>
     <button class="chip" data-frame="week">This week</button>
@@ -89,7 +94,16 @@
    Entry point: loadLedger(ledger) with a ledger object conforming to
    references/ledger.schema.json. The embedded SAMPLE_LEDGER below is a
    clearly fake placeholder so the template renders standalone; replace
-   it with the user's own ledger. No personal data belongs in this file. */
+   it with the user's own ledger. No personal data belongs in this file.
+
+   Tracked-selection persistence ("What I track" checklist): toggling a
+   benefit updates the in-memory ledger (selection is per product, so
+   every card of that product follows) and persists ONLY the selection
+   map {product_id: {benefit_id: tracked}} — never the ledger itself,
+   which is financial data. If the host page defines
+   window.WrenDeckPersist(selection), it is called with that map so the
+   host can store it in the user's ledger; otherwise the map is kept
+   in localStorage under "wrendeck-selection" and re-applied on load. */
 const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
   schema_version: 1,
   person: { id: "sample-person", display_name: "Sample User" },
@@ -143,6 +157,7 @@ const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
 };
 
 let ledger = null, tab = "overview", frame = "month", query = "", issuer = "";
+let todayOverride = null;  // tests may pin "today" (ISO date string)
 const $ = (id) => document.getElementById(id);
 /* Amounts are formatted in each benefit's own currency; totals group
    by currency and are never summed across currencies. */
@@ -177,8 +192,9 @@ const parseIsoLocal = (iso) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
+const todayIso = () => todayOverride || isoLocal(new Date());
 const daysLeft = (iso) => Math.round(
-  (parseIsoLocal(iso) - parseIsoLocal(isoLocal(new Date()))) / 86400000);
+  (parseIsoLocal(iso) - parseIsoLocal(todayIso())) / 86400000);
 function frameEndIso(which, now = new Date()) {
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (which === "week") end.setDate(end.getDate() + (7 - end.getDay()) % 7);
@@ -205,9 +221,14 @@ function rows() {  // flattened benefit rows joined product+card+progress
   }
   return out;
 }
+/* Expired progress (period already ended) is history, not available
+   value: excluded from headline, aggregates, and To do, retained in
+   Overview labeled expired. ISO date strings compare correctly. */
+const isExpired = (r) => Boolean(r.prog.period_end)
+  && r.prog.period_end < todayIso();
 const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
   && r.benefit.status !== "ended" && r.card.status !== "archived"
-  && !r.prog.missing
+  && !r.prog.missing && !isExpired(r)
   && r.prog.remaining_cents > 0 && r.prog.state !== "unknown";
 function identityText(p) {
   const i = p.identity || {};
@@ -215,9 +236,12 @@ function identityText(p) {
           i.loyalty_program?.name, i.network, ...(i.aliases || [])]
     .filter(Boolean).join(" ");
 }
+function matchesIssuer(product) {
+  return !issuer || identityText(product).toLowerCase()
+    .includes(issuer.toLowerCase());
+}
 function matches(r) {
-  if (issuer && !identityText(r.product).toLowerCase()
-      .includes(issuer.toLowerCase())) return false;
+  if (!matchesIssuer(r.product)) return false;
   if (!query) return true;
   const hay = [r.benefit.name, ...(r.benefit.eligible_merchants || []),
     r.product.name, identityText(r.product), r.card.last_four]
@@ -228,6 +252,7 @@ function pill(r) {
   if (r.card.status === "archived") return '<span class="pill">archived</span>';
   if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
   if (r.benefit.status === "ended") return '<span class="pill">ended</span>';
+  if (isExpired(r)) return '<span class="pill">expired</span>';
   if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
   if (r.prog.state === "pending")
     return '<span class="pill amber">credit pending</span>';
@@ -244,7 +269,8 @@ function benefitRow(r, showCard) {
     ? `${esc(r.benefit.name)} · ${esc(r.product.name)} •••• ${esc(r.card.last_four)}`
     : esc(r.benefit.name);
   const greyed = r.benefit.untrackable || !r.benefit.tracked
-    || r.benefit.status === "ended" || r.card.status === "archived";
+    || r.benefit.status === "ended" || r.card.status === "archived"
+    || isExpired(r);
   const cur = currencyOf(r);
   // Pending and unknown figures are estimates, never proven claims:
   // label them as such instead of rendering ordinary claimed/left.
@@ -263,7 +289,8 @@ function benefitRow(r, showCard) {
     detail = `${money(r.prog.claimed_cents, cur)} of ${money(r.benefit.amount_cents, cur)} claimed`;
   }
   const expires = r.prog.period_end
-    ? `expires ${esc(r.prog.period_end)}` : "no current period computed";
+    ? `${isExpired(r) ? "expired" : "expires"} ${esc(r.prog.period_end)}`
+    : "no current period computed";
   return `<div class="row${greyed ? " greyed" : ""}">
     <div>${label}</div><div>${pill(r)}</div>
     <div class="capsule"><div class="fill" style="width:${pct}%"></div>
@@ -275,15 +302,16 @@ function benefitRow(r, showCard) {
 function render() {
   const all = rows();
   const live = all.filter(isLive);
+  // The issuer chip scopes the headline too, not just the card list.
   const byDate = {};
-  for (const r of live) {
+  for (const r of live.filter((r) => matchesIssuer(r.product))) {
     const totals = byDate[r.prog.period_end] ??= {};
     totals[currencyOf(r)] = (totals[currencyOf(r)] || 0) + r.prog.remaining_cents;
   }
   const soonest = Object.keys(byDate).sort()[0];
   $("headline").textContent = soonest ? formatTotals(byDate[soonest]) : money(0);
   $("headline-sub").textContent = soonest
-    ? `expiring by ${soonest} · tracked credits only`
+    ? `expiring by ${soonest}${issuer ? ` · ${issuer}` : ""} · tracked credits only`
     : "nothing tracked is expiring";
 
   const issuers = [...new Set(ledger.products
@@ -298,17 +326,62 @@ function render() {
   if (tab === "todo") {
     const endIso = frameEndIso(frame);
     const due = live.filter(matches)
-      .filter((r) => r.prog.period_end && r.prog.period_end <= endIso)
+      .filter((r) => r.prog.period_end && r.prog.period_end >= todayIso()
+        && r.prog.period_end <= endIso)
       .sort((a, b) => a.prog.period_end.localeCompare(b.prog.period_end)
         || b.prog.remaining_cents - a.prog.remaining_cents);
     html = `<div class="panel"><strong>${formatTotals(totalsByCurrency(due))}</strong>
       <span class="muted">expiring by ${endIso} ·
       rows clear automatically when a credit posts — no check-off</span>`
       + due.map((r) => benefitRow(r, true)).join("") + "</div>";
+  } else if (tab === "track") {
+    for (const product of ledger.products) {
+      if (!matchesIssuer(product)) continue;
+      const benefits = product.benefits.filter((b) => !query
+        || [b.name, product.name, identityText(product)]
+          .join(" ").toLowerCase().includes(query.toLowerCase()));
+      if (!benefits.length && product.benefits.length) continue;
+      html += `<div class="product"><h2>${esc(product.name)}
+        <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
+        <span class="muted">applies to every card of this product</span></div>
+        <div class="panel">`;
+      if (!product.benefits.length)
+        html += '<div class="muted">No trackable benefits on this product.</div>';
+      for (const b of benefits) {
+        const dis = b.untrackable ? " disabled" : "";
+        const chk = b.tracked && !b.untrackable ? " checked" : "";
+        html += `<label class="checkrow${b.untrackable ? " greyed" : ""}">
+          <input type="checkbox" data-track="${esc(product.id)}|${esc(b.id)}"${chk}${dis}>
+          <span class="grow">${esc(b.name)}
+            <span class="muted">· ${money(b.amount_cents, b.currency || "USD")} / ${esc(b.period)}</span></span>
+          ${b.untrackable ? '<span class="pill">can\'t track</span>' : ""}
+          ${b.status === "ended" ? '<span class="pill">ended</span>' : ""}
+        </label>`;
+      }
+      html += "</div>";
+    }
+    if (!html) html = '<div class="panel">No benefits match.</div>';
   } else {
     for (const product of ledger.products) {
       const cards = ledger.cards.filter((c) => c.product_id === product.id);
       const productRows = all.filter((r) => r.product.id === product.id && matches(r));
+      if (!product.benefits.length) {
+        // Detected account with nothing to track: show it greyed so it
+        // is distinguishable from an account that was not detected.
+        if (!matchesIssuer(product)) continue;
+        if (query && ![product.name, identityText(product),
+            ...cards.map((c) => c.last_four)].join(" ").toLowerCase()
+            .includes(query.toLowerCase())) continue;
+        html += `<div class="product"><h2>${esc(product.name)}
+          <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
+          <span class="muted">no trackable benefits</span></div>`;
+        for (const card of cards)
+          html += `<div class="cardface greyed"><div>${esc(product.name)}</div>
+            <div class="num">•••• ${esc(card.last_four)}</div>
+            <div>${esc(product.identity?.issuing_bank?.name || "")}</div></div>
+            <div class="panel muted">No trackable benefits on this card.</div>`;
+        continue;
+      }
       if (!productRows.length) continue;
       const expiring = formatTotals(
         totalsByCurrency(productRows.filter(isLive)));
@@ -332,6 +405,11 @@ function render() {
     if (!html) html = '<div class="panel">No benefits match.</div>';
   }
   $("content").innerHTML = html;
+  document.querySelectorAll("[data-track]").forEach((box) =>
+    box.onchange = () => {
+      const [pid, bid] = box.dataset.track.split("|");
+      setTracked(pid, bid, box.checked);
+    });
 
   const ignored = all.filter((r) => !r.benefit.tracked).map((r) => r.benefit.name);
   const untrackable = all.filter((r) => r.benefit.untrackable).map((r) => r.benefit.name);
@@ -341,7 +419,48 @@ function render() {
     + ` · Can't track from transactions: ${untrackable.join(", ") || "none"}`;
 }
 
-function loadLedger(data) { ledger = data; render(); }
+const SELECTION_KEY = "wrendeck-selection";
+function selectionMap() {
+  const map = {};
+  for (const p of ledger.products) {
+    map[p.id] = {};
+    for (const b of p.benefits)
+      if (!b.untrackable) map[p.id][b.id] = Boolean(b.tracked);
+  }
+  return map;
+}
+function persistSelection() {
+  const map = selectionMap();
+  if (typeof window.WrenDeckPersist === "function") {
+    window.WrenDeckPersist(map);  // host stores it in the user's ledger
+    return;
+  }
+  try { localStorage.setItem(SELECTION_KEY, JSON.stringify(map)); }
+  catch { /* storage unavailable: selection lives in memory only */ }
+}
+function applyStoredSelection() {
+  let map = null;
+  try { map = JSON.parse(localStorage.getItem(SELECTION_KEY) || "null"); }
+  catch { map = null; }
+  if (!map) return;
+  for (const p of ledger.products)
+    for (const b of p.benefits)
+      if (!b.untrackable && typeof map[p.id]?.[b.id] === "boolean")
+        b.tracked = map[p.id][b.id];
+}
+function setTracked(productId, benefitId, tracked) {
+  const benefit = ledger.products.find((p) => p.id === productId)
+    ?.benefits.find((b) => b.id === benefitId);
+  if (!benefit || benefit.untrackable) return;
+  benefit.tracked = Boolean(tracked);  // per product: all its cards follow
+  persistSelection();
+  render();
+}
+function loadLedger(data) {
+  ledger = data;
+  applyStoredSelection();
+  render();
+}
 window.loadLedger = loadLedger;
 document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
   tab = b.dataset.tab;

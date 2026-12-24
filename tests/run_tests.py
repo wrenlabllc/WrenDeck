@@ -337,6 +337,7 @@ console.log("ok");
 
 def test_template_archived_card_and_currency_formatting():
     out = run_template_js("""
+todayOverride = "2026-02-15";
 const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
 data.products[0].benefits[0].currency = "EUR";
 loadLedger(data);
@@ -352,6 +353,146 @@ if (!benefitRow(dining, false).includes("archived"))
   throw new Error("no archived label");
 if ($("headline").textContent.includes("€"))
   throw new Error("archived value in headline: " + $("headline").textContent);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_checklist_toggle_persists_selection_only():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = {};
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+// Second card of the same product: selection is per product.
+const card2 = JSON.parse(JSON.stringify(data.cards[0]));
+card2.id = "card-example-9876"; card2.last_four = "9876";
+data.cards.push(card2);
+loadLedger(data);
+tab = "track"; render();
+const html = $("content").innerHTML;
+if (!html.includes('data-track="example-travel|dining-credit" checked'))
+  throw new Error("tracked benefit not checked: " + html);
+if (!html.includes('data-track="example-travel|lounge-credit">'))
+  throw new Error("ignored benefit should render unchecked");
+if (!html.includes('data-track="example-travel|rideshare-cash" disabled')
+    || !html.includes("can't track"))
+  throw new Error("untrackable not labeled non-toggleable");
+if (!$("headline").textContent.includes("$60"))
+  throw new Error("two cards headline: " + $("headline").textContent);
+// Toggle off: both cards' dining leaves totals immediately.
+setTracked("example-travel", "dining-credit", false);
+if (rows().some((r) => r.benefit.id === "dining-credit" && isLive(r)))
+  throw new Error("ignored dining still live on some card");
+if ($("headline").textContent !== "$0")
+  throw new Error("headline after ignore: " + $("headline").textContent);
+// Only the selection map persisted — no ledger/financial data.
+const saved = JSON.parse(store["wrendeck-selection"]);
+if (saved["example-travel"]["dining-credit"] !== false
+    || saved["example-travel"]["lounge-credit"] !== false
+    || "rideshare-cash" in saved["example-travel"]
+    || JSON.stringify(saved).includes("4242"))
+  throw new Error("persisted selection wrong: " + JSON.stringify(saved));
+// Stored selection re-applies on a fresh load.
+const fresh = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+loadLedger(fresh);
+if (fresh.products[0].benefits[0].tracked !== false)
+  throw new Error("stored selection not re-applied");
+// Host hook receives the selection map instead of localStorage.
+let hooked = null;
+window.WrenDeckPersist = (sel) => { hooked = sel; };
+setTracked("example-travel", "dining-credit", true);
+if (hooked?.["example-travel"]?.["dining-credit"] !== true)
+  throw new Error("host hook not called with selection");
+if (!$("headline").textContent.includes("$30"))
+  throw new Error("headline after re-track: " + $("headline").textContent);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_expired_progress_excluded_but_retained():
+    out = run_template_js("""
+todayOverride = "2026-12-01";  // sample dining period ended 2026-03-31
+loadLedger(JSON.parse(JSON.stringify(SAMPLE_LEDGER)));
+const dining = rows().find((r) => r.benefit.id === "dining-credit");
+if (!isExpired(dining) || isLive(dining))
+  throw new Error("expired dining still live");
+if ($("headline").textContent.includes("$30"))
+  throw new Error("expired value in headline: " + $("headline").textContent);
+const overview = $("content").innerHTML;
+if (!overview.includes("Dining credit") || !overview.includes("expired"))
+  throw new Error("expired row not retained/labeled in Overview");
+tab = "todo"; frame = "month"; render();
+const todo = $("content").innerHTML;
+if (todo.includes("Dining credit") || /-[0-9]+ days/.test(todo))
+  throw new Error("expired row in To do: " + todo);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_empty_benefits_card_stays_visible():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products.push({ id: "plain-debit", name: "Example Plain Card",
+  identity: { issuing_bank: { name: "Example Bank" }, aliases: [] },
+  source: "https://example.com/plain", researched_at: "2026-01-05",
+  ttl_days: 90, benefits: [] });
+data.cards.push({ id: "card-plain-1111", product_id: "plain-debit",
+  last_four: "1111", account_type: "credit", history_start: "2026-01-01",
+  harvested_cents: 0, progress: [] });
+loadLedger(data);
+const html = $("content").innerHTML;
+if (!html.includes("Example Plain Card") || !html.includes("1111")
+    || !html.includes("no trackable benefits"))
+  throw new Error("empty-benefits card vanished: " + html);
+tab = "track"; render();
+if (!$("content").innerHTML.includes("No trackable benefits"))
+  throw new Error("empty product missing from checklist");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_issuer_filter_scopes_headline_and_todo():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits = data.products[0].benefits.slice(0, 1);
+data.cards[0].progress = data.cards[0].progress.slice(0, 1);
+// Other issuer, same expiry date, $40 remaining vs Example Bank $30.
+const other = JSON.parse(JSON.stringify(data.products[0]));
+other.id = "other-travel"; other.name = "Other Travel Card";
+other.identity.issuing_bank.name = "Other Example Bank";
+other.benefits[0].id = "other-dining";
+data.products.push(other);
+const card2 = JSON.parse(JSON.stringify(data.cards[0]));
+card2.id = "card-other-5555"; card2.product_id = "other-travel";
+card2.last_four = "5555";
+card2.progress[0].benefit_id = "other-dining";
+card2.progress[0].claimed_cents = 1000;
+card2.progress[0].remaining_cents = 4000;
+data.cards.push(card2);
+loadLedger(data);
+if (!$("headline").textContent.includes("$70"))
+  throw new Error("unfiltered headline: " + $("headline").textContent);
+issuer = "Other Example Bank"; render();
+if (!$("headline").textContent.includes("$40")
+    || $("headline").textContent.includes("$70"))
+  throw new Error("issuer headline: " + $("headline").textContent);
+tab = "todo"; frame = "quarter"; render();
+const todo = $("content").innerHTML;
+if (!todo.includes("$40") || todo.includes("Example Travel Rewards"))
+  throw new Error("issuer To do not scoped: " + todo);
 console.log("ok");
 """)
     if out is not None:
