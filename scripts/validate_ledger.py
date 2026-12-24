@@ -13,7 +13,7 @@ from datetime import date, datetime
 
 PERIODS = {"monthly", "quarterly", "semiannual", "annual"}
 STATES = {"unused", "partial", "used", "pending", "unknown"}
-ALERT_KINDS = {"expiry_7d", "expiry_2d", "annual_fee_30d", "new_card", "new_benefit"}
+ALERT_KINDS = {"expiry_7d", "expiry_2d", "annual_fee_30d", "new_card", "new_benefit", "sunset"}
 CONFIDENCE = {"high", "medium", "low"}
 
 
@@ -89,6 +89,23 @@ def validate(ledger):
                         err(f"product {pid}: identity.{field}.name is required")
                     if inst.get("confidence") not in CONFIDENCE | {None}:
                         err(f"product {pid}: identity.{field}.confidence invalid")
+        image_ref = p.get("image_ref")
+        if image_ref is not None and not (
+            isinstance(image_ref, str) and (
+                re.fullmatch(
+                    r"data:image/(png|jpeg|gif|webp|svg\+xml);base64,"
+                    r"[A-Za-z0-9+/]+={0,2}", image_ref)
+                or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", image_ref)
+            ) and not re.match(r"(https?:)?//", image_ref, re.I)
+        ):
+            # Local reference only, in exactly two forms: a strict
+            # base64 data:image URI, or a host-local identifier
+            # token. Anything else (remote/protocol-relative URL,
+            # whitespace, quotes, parentheses, entity-encoded
+            # delimiters) could make renderers fetch user imagery
+            # over the network, which the privacy rules forbid.
+            err(f"product {pid}: image_ref must be a non-empty local "
+                "reference, never a remote URL")
         if not isinstance(p.get("benefits"), list):
             err(f"product {pid}: benefits is required and must be an array")
         bids = set()
@@ -107,6 +124,14 @@ def validate(ledger):
                 err(f"benefit {pid}/{bid}: reset must be calendar or anniversary")
             if b.get("status", "active") not in {"active", "ended"}:
                 err(f"benefit {pid}/{bid}: status must be active or ended")
+            for field in ("effective_start", "effective_end"):
+                if b.get(field) is not None and not is_date(b[field]):
+                    err(f"benefit {pid}/{bid}: {field} must be an ISO date")
+            if (is_date(b.get("effective_start"))
+                    and is_date(b.get("effective_end"))
+                    and b["effective_end"] < b["effective_start"]):
+                err(f"benefit {pid}/{bid}: effective_end before "
+                    "effective_start")
             if b.get("currency") is not None and not re.fullmatch(
                     r"[A-Z]{3}", b["currency"] if isinstance(b["currency"], str) else ""):
                 err(f"benefit {pid}/{bid}: currency must be a 3-letter code")

@@ -120,6 +120,14 @@ directly. In short:
   the dining credit").
 - Alert content: amount, benefit, card last four, expiry, one line of
   context. Record sent alerts in the ledger so nothing repeats.
+- **Sunset (retirement) alerts:** when research (TTL refresh or
+  anomaly-triggered) finds a tracked benefit announced to end/retire
+  on a future date, alert once when first detected: benefit, card
+  last four, last usable date, remaining amount, source. Record it
+  in sent-alerts so it never repeats. The final usable period then
+  follows the normal 7-day/2-day expiry thresholds. A benefit found
+  already ended is marked ended, excluded from totals/alerts,
+  history kept, and noted once.
 - Never alert on ignored, fully used, or untrackable benefits.
 - The same daily check watches for new card accounts, definition
   anomalies, and upcoming annual fees. Otherwise it stays silent.
@@ -130,9 +138,18 @@ directly. In short:
   overview when expired.
 - Early refresh triggers: unknown labeled credit posts; a credit
   exceeds its known cap; an expected credit stops posting despite a
-  qualifying charge.
+  qualifying charge; a tracked benefit absent from current issuer
+  terms at refresh; a user correction ("this benefit ended"),
+  which triggers immediate re-research and a definition update.
+- Research must check for announced endings/changes (issuer terms
+  and change announcements), not just current amounts: a benefit
+  discontinued mid-year vanishes from current terms, and a stale
+  definition otherwise creates phantom value and false alerts.
+  Definitions carry `effective_start`/`effective_end` when known.
 - New benefit at refresh → one prompt to track it (default yes).
-  Benefit ended → marked ended in overview, history kept.
+  Benefit ended → marked ended with its effective end date,
+  history kept, excluded from totals/alerts/To do, and any
+  sent-alert record for it retracted so no escalation fires.
 - Staleness is visible: overview footer shows definitions-verified
   date, ignored benefits, and untrackable benefits by name.
 

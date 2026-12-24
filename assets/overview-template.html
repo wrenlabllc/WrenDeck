@@ -29,10 +29,34 @@
              align-items:baseline; }
   .product h2 { font-size:1.05rem; margin:0; }
   .product .bank, .muted { color:var(--muted); font-size:.88rem; }
+  /* Wallet-stack layering is fixed for the whole expand/collapse
+     transition: the face is pinned above the benefit panel
+     (z-index 2 over 1) and the panel slides solidly out from under
+     it. No opacity fade on the panel — a fading element forms its
+     own stacking context and flips layer order when the fade ends,
+     which is the snap this layering exists to prevent. */
+  .cardstack { position:relative; }
   .cardface { background:linear-gradient(135deg,#006D77,#004c54); color:#fff;
               border-radius:16px; padding:18px; margin-top:10px;
               aspect-ratio:1.586; display:flex; flex-direction:column;
-              justify-content:space-between; max-height:230px; }
+              justify-content:space-between; max-height:230px;
+              position:relative; z-index:2; overflow:hidden; }
+  .cardface.has-image { background-size:cover; background-position:center; }
+  .cardface .scrim { position:absolute; inset:0; z-index:0;
+    background:linear-gradient(180deg,rgba(0,0,0,.45),rgba(0,0,0,0) 45%,
+                               rgba(0,0,0,0) 55%,rgba(0,0,0,.55)); }
+  .cardface > :not(.scrim) { position:relative; z-index:1; }
+  .image-controls { display:inline-flex; gap:6px; align-items:center; }
+  .image-controls button, .image-controls label {
+    border:1px solid var(--line); background:var(--card); color:var(--ink);
+    border-radius:999px; padding:4px 11px; cursor:pointer; font-size:.82rem; }
+  /* Visually hidden but keyboard-focusable (never display:none,
+     which removes it from Tab order); focus ring shows on label. */
+  .image-controls label { position:relative; }
+  .image-controls input[type="file"] { position:absolute; inset:0;
+    width:100%; height:100%; opacity:0; cursor:pointer; }
+  .image-controls label:focus-within {
+    outline:2px solid var(--accent, currentColor); outline-offset:2px; }
   .cardface .num { letter-spacing:.14em; font-size:1.05rem; }
   /* Wallet stack: collapsed cards tuck behind as compact faces. */
   .cardface.collapsed { aspect-ratio:auto; max-height:none;
@@ -43,6 +67,17 @@
     font-size:.85rem; }
   .panel { background:var(--card); border:1px solid var(--line);
            border-radius:16px; padding:16px; margin-top:10px; }
+  /* After .panel and more specific, so the tuck (negative margin,
+     padding-top clearing the face overlap) is the effective style
+     of an expanded card panel — .panel's margin/padding shorthand
+     must not override it, or the panel starts below the face and
+     clearing inline animation styles snaps padding 32px -> 16px. */
+  .panel.card-panel { position:relative; z-index:1; margin-top:-16px;
+                padding-top:32px; overflow:hidden;
+                transition:height .32s ease, margin-top .32s ease,
+                           padding-top .32s ease; }
+  @media (prefers-reduced-motion: reduce) {
+    .panel.card-panel { transition:none; } }
   .fee { display:flex; justify-content:space-between; gap:12px;
          font-size:.92rem; margin-bottom:12px; }
   .fee-timeline { display:flex; align-items:center; gap:8px;
@@ -127,7 +162,21 @@
    in localStorage under "wrendeck-selection" and re-applied on load.
    The localStorage fallback is read only when no host hook exists:
    a stale fallback must never override the host-persisted selection
-   already reflected in the ledger the host loaded. */
+   already reflected in the ledger the host loaded.
+
+   Custom card image (per product): product.image_ref replaces the
+   default face illustration on every card of that product. It is a
+   local reference only — an inline data:image URI here, or a
+   host-local identifier the host resolves; a remote URL is never
+   fetched and the image is never sent to a server. Changes go to
+   window.WrenDeckPersistImage(product_id, image_ref) (null on
+   removal) when the host provides it, otherwise a
+   {product_id: image_ref_or_null} map in localStorage
+   ("wrendeck-product-images"), re-applied on load only when no
+   host hook exists — same stale-fallback rule as the selection.
+   A null value is an explicit removal sentinel: it deletes any
+   image_ref in the loaded ledger, so removal survives reloading
+   that ledger instead of the image reappearing. */
 const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
   schema_version: 1,
   person: { id: "sample-person", display_name: "Sample User" },
@@ -250,8 +299,16 @@ function rows() {  // flattened benefit rows joined product+card+progress
    Overview labeled expired. ISO date strings compare correctly. */
 const isExpired = (r) => Boolean(r.prog.period_end)
   && r.prog.period_end < todayIso();
+/* Ended: stored status, or past effective_end (discontinued
+   mid-year) even if status still says active. History only. */
+const isEnded = (b) => b.status === "ended"
+  || Boolean(b.effective_end) && b.effective_end < todayIso();
+/* Not yet available: effective_start is the first usable date. */
+const isNotYet = (b) => Boolean(b.effective_start)
+  && b.effective_start > todayIso();
 const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
-  && r.benefit.status !== "ended" && r.card.status !== "archived"
+  && !isEnded(r.benefit) && !isNotYet(r.benefit)
+  && r.card.status !== "archived"
   && !r.prog.missing && !isExpired(r)
   && r.prog.remaining_cents > 0 && r.prog.state !== "unknown";
 function identityText(p) {
@@ -286,7 +343,9 @@ function matches(r) {
 function pill(r) {
   if (r.card.status === "archived") return '<span class="pill">archived</span>';
   if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
-  if (r.benefit.status === "ended") return '<span class="pill">ended</span>';
+  if (isEnded(r.benefit)) return '<span class="pill">ended</span>';
+  if (isNotYet(r.benefit))
+    return `<span class="pill">starts ${esc(r.benefit.effective_start)}</span>`;
   if (isExpired(r)) return '<span class="pill">expired</span>';
   if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
   if (r.prog.state === "used" && r.prog.remaining_cents === 0)
@@ -333,14 +392,14 @@ function benefitRow(r, showCard) {
     ? `${esc(r.benefit.name)} · ${esc(r.product.name)} •••• ${esc(r.card.last_four)}`
     : esc(r.benefit.name);
   const greyed = r.benefit.untrackable || !r.benefit.tracked
-    || r.benefit.status === "ended" || r.card.status === "archived"
-    || isExpired(r);
+    || isEnded(r.benefit) || isNotYet(r.benefit)
+    || r.card.status === "archived" || isExpired(r);
   const cur = currencyOf(r);
   // Fully used: collapse to one compact completed line — no capsule,
   // no days-left/urgency pill; nothing is left to claim.
   if (r.prog.state === "used" && r.prog.remaining_cents === 0) {
     const notes = [r.card.status === "archived" ? "archived" : "",
-      r.benefit.status === "ended" ? "ended" : "",
+      isEnded(r.benefit) ? "ended" : "",
       !r.benefit.tracked ? "ignored" : "",
       isExpired(r) ? "expired" : ""].filter(Boolean);
     return `<div class="completed-row${greyed ? " greyed" : ""}">
@@ -422,6 +481,84 @@ function isExpanded(card, defaultId) {
   const choice = loadExpandedChoice()[card.id];
   return typeof choice === "boolean" ? choice : card.id === defaultId;
 }
+const IMAGE_KEY = "wrendeck-product-images";
+/* Only inline image data renders directly; anything else (a
+   host-local identifier) is the host's to resolve, and a remote
+   URL is never fetched. */
+/* Strict complete form only: a looser prefix check let
+   entity-encoded delimiters (e.g. &quot; / &#41;) decode during
+   HTML attribute parsing into a second, remote url(...). */
+const safeImageRef = (ref) => typeof ref === "string"
+  && /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/
+       .test(ref) ? ref : null;
+/* Returns the closing quote of the class attribute plus, when an
+   image renders, a complete closed style attribute. Call sites
+   append only ">" — both of them, identically. */
+function faceAttrs(product) {
+  const img = safeImageRef(product.image_ref);
+  return img
+    ? ` has-image" style="background-image:url(&quot;${esc(img)}&quot;)"`
+    : '"';
+}
+const faceScrim = (product) =>
+  safeImageRef(product.image_ref) ? '<span class="scrim"></span>' : "";
+const imageErrors = {};  // product_id -> rejection feedback, UI-only
+function productImageControls(product) {
+  const has = Boolean(product.image_ref);
+  return `<span class="image-controls">
+    <label>${has ? "Replace card image" : "Add card image"}
+      <input type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+        data-image-input="${esc(product.id)}"></label>
+    ${has ? `<button data-image-remove="${esc(product.id)}">
+      Remove image</button>` : ""}
+    ${imageErrors[product.id]
+      ? `<span class="muted" role="status">${esc(imageErrors[product.id])}</span>`
+      : ""}</span>`;
+}
+function persistProductImage(productId, ref) {
+  if (typeof window.WrenDeckPersistImage === "function") {
+    window.WrenDeckPersistImage(productId, ref);  // host stores it locally
+    return;
+  }
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem(IMAGE_KEY) || "{}"); }
+  catch { map = {}; }
+  map[productId] = ref || null;  // null = explicit removal sentinel
+  try { localStorage.setItem(IMAGE_KEY, JSON.stringify(map)); }
+  catch { /* storage unavailable: image lives in memory only */ }
+}
+function rejectUnsupportedImage(productId) {
+  imageErrors[productId] = "Unsupported image type — use PNG, JPEG, "
+    + "GIF, WebP, or SVG. Previous image kept.";
+  render();
+  return false;
+}
+function setProductImage(productId, ref) {
+  const product = ledger.products.find((p) => p.id === productId);
+  if (!product) return false;
+  // Validate an upload before changing or persisting anything: an
+  // unsupported type (BMP, AVIF, ...) would neither render nor
+  // validate in the ledger, so reject it, keep the previous image,
+  // and say so instead of silently dropping the visible background.
+  if (ref && !safeImageRef(ref)) return rejectUnsupportedImage(productId);
+  delete imageErrors[productId];
+  if (ref) product.image_ref = ref; else delete product.image_ref;
+  persistProductImage(productId, ref || null);
+  render();
+  return true;
+}
+function applyStoredImages() {
+  if (typeof window.WrenDeckPersistImage === "function") return;
+  let map = null;
+  try { map = JSON.parse(localStorage.getItem(IMAGE_KEY) || "null"); }
+  catch { map = null; }
+  if (!map) return;
+  for (const p of ledger.products) {
+    if (typeof map[p.id] === "string") p.image_ref = map[p.id];
+    else if (map[p.id] === null) delete p.image_ref;  // removal sentinel
+  }
+}
 function render() {
   const all = rows();
   const live = all.filter(isLive);
@@ -481,7 +618,7 @@ function render() {
           <span class="grow">${esc(b.name)}
             <span class="muted">· ${money(b.amount_cents, b.currency || "USD")} / ${esc(b.period)}</span></span>
           ${b.untrackable ? '<span class="pill">can\'t track</span>' : ""}
-          ${b.status === "ended" ? '<span class="pill">ended</span>' : ""}
+          ${isEnded(b) ? '<span class="pill">ended</span>' : ""}
         </label>`;
       }
       html += "</div>";
@@ -499,9 +636,10 @@ function render() {
             ...cards.map((c) => c.last_four)])) continue;
         html += `<div class="product"><h2>${esc(product.name)}
           <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
-          <span class="muted">no trackable benefits</span></div>`;
+          <span class="muted">no trackable benefits</span>
+          ${productImageControls(product)}</div>`;
         for (const card of cards)
-          html += `<div class="cardface greyed"><div>${esc(product.name)}</div>
+          html += `<div class="cardface greyed${faceAttrs(product)}>${faceScrim(product)}<div>${esc(product.name)}</div>
             <div class="num">•••• ${esc(card.last_four)}</div>
             <div>${esc(product.identity?.issuing_bank?.name || "")}</div></div>
             <div class="panel muted">No trackable benefits on this card.</div>`;
@@ -512,7 +650,8 @@ function render() {
         totalsByCurrency(productRows.filter(isLive)));
       html += `<div class="product"><h2>${esc(product.name)}
         <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
-        <span class="muted">${expiring} expiring</span></div>`;
+        <span class="muted">${expiring} expiring</span>
+        ${productImageControls(product)}</div>`;
       const visibleCards = cards.filter((card) =>
         productRows.some((r) => r.card.id === card.id));
       const defaultId = defaultExpandedCardId(visibleCards, productRows);
@@ -526,7 +665,8 @@ function render() {
         const harvested = typeof card.harvested_cents === "number"
           ? `Harvested ${money(card.harvested_cents)}${card.harvested_partial ? " (partial)" : ""}`
           : "Harvested not computed";
-        html += `<div class="cardface${expanded ? "" : " collapsed"}">
+        html += `<div class="cardstack">
+          <div class="cardface${expanded ? "" : " collapsed"}${faceAttrs(product)}>${faceScrim(product)}
           <div>${esc(product.name)}</div>
           <div class="num">•••• ${esc(card.last_four)}</div>
           <div>${esc(product.identity?.issuing_bank?.name || "")} ·
@@ -534,13 +674,13 @@ function render() {
           <button class="expand" data-expand="${esc(card.id)}"
             aria-expanded="${expanded}">${expanded ? "Collapse" : "Expand"}</button>
           </div>`;
-        if (!expanded) continue;  // collapsed: compact face only
-        html += `<div class="panel">
+        if (!expanded) { html += "</div>"; continue; }
+        html += `<div class="panel card-panel" data-panel-for="${esc(card.id)}">
           <div class="fee"><span>${harvested}</span>
           <span class="muted">Fee ${fee.amount_cents ? money(fee.amount_cents) : "—"} ·
           charged ${esc(fee.last_charged || "—")}</span></div>`
           + feeTimeline(card)
-          + cardRows.map((r) => benefitRow(r, false)).join("") + "</div>";
+          + cardRows.map((r) => benefitRow(r, false)).join("") + "</div></div>";
       }
     }
     if (!html) html = '<div class="panel">No benefits match.</div>';
@@ -552,8 +692,25 @@ function render() {
       setTracked(pid, bid, box.checked);
     });
   document.querySelectorAll("[data-expand]").forEach((b) =>
-    b.onclick = () => setExpanded(b.dataset.expand,
+    b.onclick = () => toggleCard(b.dataset.expand,
       b.getAttribute("aria-expanded") !== "true"));
+  document.querySelectorAll("[data-image-input]").forEach((input) =>
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const supported = ["image/png", "image/jpeg", "image/gif",
+        "image/webp", "image/svg+xml"];
+      if (file.type && !supported.includes(file.type)) {
+        rejectUnsupportedImage(input.dataset.imageInput);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () =>
+        setProductImage(input.dataset.imageInput, String(reader.result));
+      reader.readAsDataURL(file);  // stays local; never uploaded
+    });
+  document.querySelectorAll("[data-image-remove]").forEach((b) =>
+    b.onclick = () => setProductImage(b.dataset.imageRemove, null));
 
   const ignored = all.filter((r) => !r.benefit.tracked).map((r) => r.benefit.name);
   const untrackable = all.filter((r) => r.benefit.untrackable).map((r) => r.benefit.name);
@@ -607,9 +764,55 @@ function setTracked(productId, benefitId, tracked) {
   persistSelection();
   render();
 }
+/* Animated toggle: the face stays pinned above the panel for the
+   whole transition. Expand renders the panel tucked under the face
+   (negative margin, zero height) and slides it out; collapse
+   slides it back under and only then re-renders collapsed, so the
+   layer order never flips mid-animation. */
+function panelFor(cardId) {
+  // Card ids are opaque: compare the stored value instead of
+  // interpolating the id into a CSS selector, where a quote in the
+  // id would make the selector invalid and the toggle throw.
+  return [...document.querySelectorAll("[data-panel-for]")]
+    .find((el) => el.dataset.panelFor === cardId) || null;
+}
+function toggleCard(cardId, expand) {
+  const panel = panelFor(cardId);
+  if (!expand && panel && panel.animate) {
+    const h = panel.scrollHeight;
+    panel.style.height = h + "px";
+    void panel.offsetHeight;  // commit start layout before target
+    requestAnimationFrame(() => {
+      panel.style.height = "0px";
+      panel.style.marginTop = "-16px";
+      panel.style.paddingTop = "0px";
+    });
+    setTimeout(() => setExpanded(cardId, false), 330);
+    return;
+  }
+  setExpanded(cardId, expand);
+  if (expand) {
+    const p = panelFor(cardId);
+    if (p && p.animate) {
+      const h = p.scrollHeight;
+      p.style.height = "0px";
+      p.style.paddingTop = "0px";
+      // Commit the collapsed layout before applying the target in
+      // the next frame; otherwise the browser can coalesce both
+      // writes and the panel appears instead of sliding out.
+      void p.offsetHeight;
+      requestAnimationFrame(() => {
+        p.style.height = h + "px";
+        p.style.paddingTop = "32px";
+      });
+      setTimeout(() => { p.style.height = ""; p.style.paddingTop = ""; }, 340);
+    }
+  }
+}
 function loadLedger(data) {
   ledger = data;
   applyStoredSelection();
+  applyStoredImages();
   render();
 }
 window.loadLedger = loadLedger;

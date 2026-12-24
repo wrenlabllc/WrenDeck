@@ -32,6 +32,60 @@ each platform renders the same content natively.
   across re-renders as a UI-only `{card_id: expanded}` map in
   localStorage (`wrendeck-expanded`) — never the ledger, and
   separate from the tracked-selection persistence below.
+  Expand/collapse is animated smoothly with fixed layering: the
+  card face is pinned above the benefit panel for the whole
+  transition (explicit z-index, face over panel), the panel slides
+  solidly out from under the face on expand (tucked under it from
+  the first frame) and slides back under it on collapse (released
+  only when the collapse finishes). The panel must never paint
+  over the face mid-transition and then snap underneath — in
+  particular, no opacity fade on the panel, since a fading element
+  forms its own stacking context and flips layer order when the
+  fade ends. The panel's tucked styles (negative top margin,
+  extra top padding clearing the face overlap) must be the
+  *effective* styles of an expanded card panel: generic panel
+  styles must not override them by cascade order or specificity,
+  and clearing the inline animation styles at the end of an
+  expand must land on those same computed values, not snap to
+  different ones. The transition's starting layout (collapsed on
+  expand, full height on collapse) must be committed — layout
+  forced after applying the starting styles, target styles applied
+  in a later frame — so the browser cannot coalesce start and
+  target into one style change and skip the slide. Card ids are
+  opaque ledger strings: locating a card's panel must not
+  interpolate the id into a CSS selector (an id containing a
+  quote would make the selector invalid and the toggle throw);
+  compare the panel's stored id value instead, so any id the
+  ledger accepts can expand and collapse.
+- **Custom card image (per product):** the user may save their own
+  image for a card product; it is stored at the product level
+  (shared by every card of that product, like definitions and the
+  tracked selection), replaces the default card-face illustration
+  on all of the product's card faces — including faces of a
+  product with no trackable benefits — and can be removed to
+  restore the default, durably: a removal must survive reloading
+  a ledger that still carries the old `image_ref` (see the
+  removal sentinel in `ledger-schema.md`). The
+  expiring-amount strip and face text stay readable over the
+  image via a scrim. The image is user-supplied and local-only:
+  it is never sent to a server, and a remote image URL is never
+  fetched to render a face. Only a complete, strictly-formed
+  inline `data:image/…;base64,…` URI renders directly; anything
+  else (including entity-encoded delimiters that could decode
+  into a remote `url(…)`) must not render, and the ref is
+  escaped for its HTML/CSS context (see `ledger-schema.md` for
+  the `image_ref` field and persistence). Uploads are validated
+  against the supported formats (`png`, `jpeg`, `gif`, `webp`,
+  `svg+xml`) before anything is changed or persisted: the file
+  picker offers only those types, and an unsupported file (e.g.
+  BMP or AVIF) or a data URI that fails the strict form is
+  rejected with visible feedback, the previous image stays in
+  place, and nothing is handed to the host persistence hook or
+  the localStorage fallback. The add/replace control is keyboard
+  reachable and activatable: the file input stays in keyboard
+  navigation (visually hidden, never `display:none`) with a
+  visible focus indication on its label, so Tab reaches it and
+  keyboard activation opens the picker.
 - **Per card, expanded:** harvested-vs-fee capsule, fee line
   ("Fee $Y · charged Nov 6") with a slim 12-segment month-tick
   timeline toward the next fee, benefit rows, and fully-used benefits
@@ -88,6 +142,15 @@ each platform renders the same content natively.
   including the hero headline and aggregates (a filtered view never
   advertises another issuer's value); alias-aware (issuing bank,
   co-brand partner, program, network, aliases all match).
+- **Ended benefits** — a benefit with `status: "ended"` or past
+  its `effective_end` is history, not available value: excluded
+  from the headline, aggregates, To do, and alerts, retained in
+  Overview greyed and labeled "ended" with its end date.
+- **Not-yet-available benefits** — a benefit whose
+  `effective_start` is still in the future is not usable value
+  yet: excluded from the headline, aggregates, To do, and
+  alerts (mirroring computation), retained in Overview labeled
+  with its start date.
 - **Expired progress** — a benefit whose current period has already
   ended is history, not available value: excluded from the headline,
   aggregates, and To do (whose frames are bounded below by today),

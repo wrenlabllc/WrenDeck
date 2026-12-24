@@ -93,6 +93,28 @@ def test_ended_benefit_excluded_from_totals():
         "amount_cents": 6000, "by": "2026-12-31", "currency": "USD"}
 
 
+def test_effective_end_past_is_ended_despite_active_status():
+    # Motivating edge case: benefit discontinued mid-year; stored
+    # status still active, reset rule would infer a later period.
+    ledger = copy.deepcopy(LEDGER)
+    dining = ledger["products"][0]["benefits"][0]
+    dining["effective_end"] = "2026-01-31"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    entry = benefit_of(result, "card-example-4242", "dining-credit")
+    assert entry["status"] == "ended"  # retained for history
+    assert "2026-03-31" not in result["expiring_by_date"]
+    assert result["headline"] == {
+        "amount_cents": 6000, "by": "2026-12-31", "currency": "USD"}
+
+
+def test_validator_rejects_inverted_effective_dates():
+    ledger = copy.deepcopy(LEDGER)
+    b = ledger["products"][0]["benefits"][0]
+    b["effective_start"], b["effective_end"] = "2026-06-01", "2026-01-01"
+    errors = validate_ledger.validate(ledger)
+    assert any("effective_end before effective_start" in e for e in errors), errors
+
+
 def test_anniversary_reset_uses_anchor():
     assert compute_usage.period_bounds(
         "annual", date(2026, 2, 15), reset="anniversary",
@@ -634,18 +656,18 @@ if (!html.includes('data-expand="card-example-4242"')
   throw new Error("later-expiring card not collapsed: " + html);
 if (!html.includes('aria-expanded="true">Collapse'))
   throw new Error("soonest-expiring card not expanded: " + html);
-if ((html.match(/class="panel"/g) || []).length !== 1)
+if ((html.match(/class="panel card-panel"/g) || []).length !== 1)
   throw new Error("expected exactly one expanded panel: " + html);
 // Expanding the collapsed card persists the choice across renders.
 setExpanded("card-example-4242", true);
 html = $("content").innerHTML;
-if ((html.match(/class="panel"/g) || []).length !== 2)
+if ((html.match(/class="panel card-panel"/g) || []).length !== 2)
   throw new Error("expanded choice not preserved: " + html);
 const saved = JSON.parse(store["wrendeck-expanded"]);
 if (saved["card-example-4242"] !== true)
   throw new Error("expansion choice not persisted: " + JSON.stringify(saved));
 render();
-if (($("content").innerHTML.match(/class="panel"/g) || []).length !== 2)
+if (($("content").innerHTML.match(/class="panel card-panel"/g) || []).length !== 2)
   throw new Error("expansion lost on re-render");
 console.log("ok");
 """)
@@ -757,6 +779,274 @@ console.log("ok");
 """)
     if out is not None:
         assert out.strip() == "ok"
+
+
+def test_product_image_local_only_and_product_level():
+    # Optional within schema v1: absent and data-URI refs are valid,
+    # a remote URL is not (renderers must never fetch face imagery).
+    ledger = copy.deepcopy(LEDGER)
+    assert validate_ledger.validate(ledger) == []
+    ledger["products"][0]["image_ref"] = "data:image/png;base64,iVBORw0KGgo="
+    assert validate_ledger.validate(ledger) == []
+    ledger["products"][0]["image_ref"] = "https://example.com/card.png"
+    errors = validate_ledger.validate(ledger)
+    assert any("image_ref" in e for e in errors), errors
+    # Host-local identifier token is the other valid form.
+    ledger["products"][0]["image_ref"] = "host-images/example-travel"
+    assert validate_ledger.validate(ledger) == []
+    # Entity-encoded delimiters must not smuggle a remote url(...)
+    # past the local-only guard once HTML decoding runs.
+    ledger["products"][0]["image_ref"] = (
+        'data:image/png;x&quot;&#41;,url&#40;'
+        'https://example.com/card.png&#41;,url&#40;&quot;data:image/png;x')
+    errors = validate_ledger.validate(ledger)
+    assert any("image_ref" in e for e in errors), errors
+    ledger["products"][0]["image_ref"] = "//example.com/card.png"
+    errors = validate_ledger.validate(ledger)
+    assert any("image_ref" in e for e in errors), errors
+    schema = json.loads((ROOT / "references" / "ledger.schema.json").read_text(
+        encoding="utf-8"))
+    assert "image_ref" in schema["$defs"]["product"]["properties"]
+    # Template: image renders on every card face of the product,
+    # persists via host hook, removal restores the default, and a
+    # remote ref never renders.
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = {};
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+const card2 = JSON.parse(JSON.stringify(data.cards[0]));
+card2.id = "card-example-9876"; card2.last_four = "9876";
+data.cards.push(card2);
+loadLedger(data);
+let html = $("content").innerHTML;
+if (!html.includes('data-image-input="example-travel"')
+    || html.includes("has-image"))
+  throw new Error("default face / add-image control wrong: " + html);
+setProductImage("example-travel", "data:image/png;base64,iVBORw0KGgo=");
+html = $("content").innerHTML;
+if ((html.match(/has-image/g) || []).length !== 2
+    || (html.match(/class="scrim"/g) || []).length !== 2
+    || !html.includes('data-image-remove="example-travel"'))
+  throw new Error("product image not on both faces: " + html);
+const savedImages = JSON.parse(store["wrendeck-product-images"]);
+if (!savedImages["example-travel"].startsWith("data:image/png"))
+  throw new Error("image not persisted: " + JSON.stringify(savedImages));
+// Host hook takes over persistence; removal reports null.
+let hostCall = null;
+window.WrenDeckPersistImage = (pid, ref) => { hostCall = [pid, ref]; };
+setProductImage("example-travel", null);
+html = $("content").innerHTML;
+if (html.includes("has-image") || !html.includes("Add card image"))
+  throw new Error("removal did not restore default: " + html);
+if (JSON.stringify(hostCall) !== '["example-travel",null]')
+  throw new Error("host hook not called on removal: " + hostCall);
+// Remote refs never render as a fetched background. (Clear the
+// stored override first so it cannot mask the loaded ref.)
+delete window.WrenDeckPersistImage;
+delete store["wrendeck-product-images"];
+data.products[0].image_ref = "https://example.com/card.png";
+loadLedger(data);
+if ($("content").innerHTML.includes("example.com/card.png")
+    || $("content").innerHTML.includes("has-image"))
+  throw new Error("remote image ref rendered");
+// Entity-encoded delimiters decode in HTML attributes; the strict
+// data-URI form must reject them before interpolation.
+data.products[0].image_ref =
+  'data:image/png;x&quot;&#41;,url&#40;https://example.com/card.png'
+  + '&#41;,url&#40;&quot;data:image/png;x';
+loadLedger(data);
+if ($("content").innerHTML.includes("example.com/card.png")
+    || $("content").innerHTML.includes("has-image"))
+  throw new Error("entity-encoded remote image ref rendered");
+// No-benefit product faces render the image too, with the style
+// attribute closed before the scrim markup.
+const noBenefits = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+noBenefits.products[0].benefits = [];
+noBenefits.products[0].image_ref = "data:image/png;base64,iVBORw0KGgo=";
+loadLedger(noBenefits);
+html = $("content").innerHTML;
+if (!html.includes('has-image" style="background-image:'
+      + 'url(&quot;data:image/png;base64,iVBORw0KGgo=&quot;)">'
+      + '<span class="scrim"></span>')
+    || !html.includes("no trackable benefits"))
+  throw new Error("no-benefit face image markup wrong: " + html);
+// Removal without a host hook persists a null sentinel, so
+// reloading a ledger that still carries the image stays removed.
+setProductImage("example-travel", null);
+if (JSON.parse(store["wrendeck-product-images"])["example-travel"] !== null)
+  throw new Error("removal sentinel not persisted: "
+    + store["wrendeck-product-images"]);
+const reloaded = JSON.parse(JSON.stringify(noBenefits));
+loadLedger(reloaded);
+if ($("content").innerHTML.includes("has-image"))
+  throw new Error("removed image reappeared on reload");
+// Unsupported uploads (BMP/AVIF pass an image/* picker but neither
+// render nor validate) are rejected before anything changes or
+// persists: previous image kept, feedback shown, picker restricted.
+setProductImage("example-travel", "data:image/png;base64,iVBORw0KGgo=");
+for (const bad of ["data:image/bmp;base64,Qk0=", "data:image/avif;base64,AAAA"]) {
+  if (setProductImage("example-travel", bad) !== false)
+    throw new Error("unsupported upload accepted: " + bad);
+  html = $("content").innerHTML;
+  if (!html.includes("has-image")
+      || !html.includes("Unsupported image type")
+      || !html.includes('accept="image/png,image/jpeg,image/gif,'
+        + 'image/webp,image/svg+xml"'))
+    throw new Error("unsupported upload not rejected cleanly: " + html);
+  if (JSON.parse(store["wrendeck-product-images"])["example-travel"]
+      !== "data:image/png;base64,iVBORw0KGgo=")
+    throw new Error("unsupported upload was persisted");
+}
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_expand_collapse_layering_no_snap():
+    # The motivating bug: panel painted over the face mid-transition,
+    # then snapped underneath. Face must be pinned above the panel
+    # with explicit z-index, panel tucked under it, no opacity fade.
+    html = (ROOT / "assets" / "overview-template.html").read_text(
+        encoding="utf-8")
+    face = re.search(r"\.cardface \{([^}]*)\}", html).group(1)
+    # Effective styles, not just declaration text: the specialized
+    # two-class rule must come after the generic .panel rule (whose
+    # margin/padding shorthand would otherwise override the tuck at
+    # equal specificity), so margin-top:-16px / padding-top:32px are
+    # what an expanded .panel.card-panel actually computes to, and
+    # clearing inline animation styles lands on those same values.
+    generic = re.search(r"(?m)^  \.panel \{", html)
+    specialized = re.search(r"\.panel\.card-panel \{([^}]*)\}", html)
+    assert generic and specialized, "panel rules missing"
+    assert generic.start() < specialized.start(), \
+        "card-panel tuck rule must follow .panel to win the cascade"
+    panel = specialized.group(1)
+    assert "z-index:2" in face, face
+    assert "z-index:1" in panel and "margin-top:-16px" in panel, panel
+    assert "padding-top:32px" in panel, panel
+    assert "transition:height" in panel and "opacity" not in panel, panel
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+loadLedger(JSON.parse(JSON.stringify(SAMPLE_LEDGER)));
+const html = $("content").innerHTML;
+if (!html.includes('class="cardstack"')
+    || !html.includes('data-panel-for="card-example-4242"'))
+  throw new Error("card stack/panel hooks missing: " + html);
+// Toggle behavior: a card id containing a quote must not be
+// interpolated into a CSS selector, and the starting layout must
+// be committed (forced reflow) before the target styles land in
+// the next frame, or the browser coalesces them and skips the slide.
+globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+let rafCb = null;
+globalThis.requestAnimationFrame = (cb) => { rafCb = cb; };
+const realSetTimeout = setTimeout;
+globalThis.setTimeout = () => 0;
+document.querySelector = () => {
+  throw new Error("card id interpolated into a selector");
+};
+const events = [];
+const panel = { dataset: { panelFor: 'card"4242' }, style: {},
+  animate: true,
+  get scrollHeight() { return 120; },
+  get offsetHeight() { events.push("reflow:" + this.style.height); return 0; } };
+document.querySelectorAll = (sel) =>
+  sel === "[data-panel-for]" ? [panel] : [];
+toggleCard('card"4242', true);
+if (panel.style.height !== "0px" || !events.includes("reflow:0px"))
+  throw new Error("collapsed layout not committed: " + events);
+rafCb();
+if (panel.style.height !== "120px" || panel.style.paddingTop !== "32px")
+  throw new Error("expand target not applied: " + JSON.stringify(panel.style));
+events.length = 0; panel.style = {};
+toggleCard('card"4242', false);
+if (panel.style.height !== "120px" || !events.includes("reflow:120px"))
+  throw new Error("full-height layout not committed: " + events);
+rafCb();
+if (panel.style.height !== "0px")
+  throw new Error("collapse target not applied");
+globalThis.setTimeout = realSetTimeout;
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_validator_accepts_sunset_alert_kind():
+    # Sunset (benefit retiring) alerts are recorded once in
+    # alerts_sent so they never repeat; schema + validator must
+    # accept the kind within schema v1.
+    ledger = copy.deepcopy(LEDGER)
+    card = ledger["cards"][0]
+    benefit = ledger["products"][0]["benefits"][0]
+    ledger["alerts_sent"].append({
+        "id": "sunset-test", "card_id": card["id"],
+        "benefit_id": benefit["id"], "period_end": "2027-06-30",
+        "kind": "sunset", "sent_at": "2026-12-24T00:00:00Z"})
+    assert validate_ledger.validate(ledger) == []
+    schema = json.loads((ROOT / "references" / "ledger.schema.json")
+                        .read_text(encoding="utf-8"))
+    kinds = schema["$defs"]["alert"]["properties"]["kind"]["enum"]
+    assert "sunset" in kinds, kinds
+
+
+def test_effective_end_bounds_final_period():
+    # Quarterly dining retiring 2026-02-20: before retirement the
+    # computed period_end and expiring total key on 2026-02-20, not
+    # the reset date 2026-03-31; after retirement the final bounded
+    # period is retained, never a later reset period.
+    ledger = copy.deepcopy(LEDGER)
+    ledger["products"][0]["benefits"][0]["effective_end"] = "2026-02-20"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"],
+                                   date(2026, 2, 15))
+    entry = benefit_of(result, "card-example-4242", "dining-credit")
+    assert (entry["period_start"], entry["period_end"]) == (
+        "2026-01-01", "2026-02-20"), entry
+    assert result["expiring_by_date"].get("2026-02-20") == 3000, result
+    assert "2026-03-31" not in result["expiring_by_date"]
+    # After retirement, even in a later quarter: final period kept.
+    result = compute_usage.compute(ledger, FIXTURE["transactions"],
+                                   date(2026, 4, 15))
+    entry = benefit_of(result, "card-example-4242", "dining-credit")
+    assert entry["status"] == "ended"
+    assert (entry["period_start"], entry["period_end"]) == (
+        "2026-01-01", "2026-02-20"), entry
+    assert "2026-02-20" not in result["expiring_by_date"]
+    assert "2026-06-30" not in result["expiring_by_date"]
+
+
+def test_template_not_yet_available_and_keyboard_image_picker():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits[0].effective_start = "2026-03-01";
+loadLedger(data);
+const dining = rows().find((r) => r.benefit.id === "dining-credit");
+if (!isNotYet(dining.benefit) || isLive(dining))
+  throw new Error("future effective_start benefit is live");
+if ($("headline").textContent.includes("$30"))
+  throw new Error("unavailable value in headline: " + $("headline").textContent);
+const html = $("content").innerHTML;
+if (!html.includes("Dining credit") || !html.includes("starts 2026-03-01"))
+  throw new Error("not-yet row not retained/labeled: " + html);
+tab = "todo"; frame = "quarter"; render();
+if ($("content").innerHTML.includes("Dining credit"))
+  throw new Error("not-yet row in To do");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+    # File input must stay keyboard-focusable: no display:none on it,
+    # visually-hidden styling plus a focus-within ring on the label.
+    html = (ROOT / "assets" / "overview-template.html").read_text(
+        encoding="utf-8")
+    assert '.image-controls input[type="file"] { display:none; }' not in html
+    assert "label:focus-within" in html
+    assert 'opacity:0' in html
 
 
 def main():
