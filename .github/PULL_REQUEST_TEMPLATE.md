@@ -11,9 +11,11 @@
 
 ## Evidence
 
-<!-- Required. Screenshots rendered from the fake sample ledger for any
-     UI/assets change (before/after when behavior changes). Never attach
-     screenshots or data from a real ledger. -->
+<!-- Required. Screenshots of the overview/UI rendered from the fake
+     sample ledger for any overview/UI change (before/after when
+     behavior changes); for README/branding assets with no UI change,
+     embed the rendered asset itself. Never attach screenshots or
+     data from a real ledger. -->
 
 ## Tests
 

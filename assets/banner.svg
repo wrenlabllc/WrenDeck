@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="title desc">
+  <title id="title">WrenDeck</title>
+  <desc id="desc">A plump wren standing on two stacked credit cards. WrenDeck — never let a card credit expire.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#00808c"/>
+      <stop offset="0.55" stop-color="#006d77"/>
+      <stop offset="1" stop-color="#00454d"/>
+    </linearGradient>
+    <linearGradient id="cardA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff8e7"/>
+      <stop offset="1" stop-color="#f3e2b8"/>
+    </linearGradient>
+    <linearGradient id="cardB" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d9f0ee"/>
+      <stop offset="1" stop-color="#a8d8d2"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="320" fill="url(#bg)"/>
+  <!-- soft decorative rings -->
+  <circle cx="1170" cy="-40" r="190" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="34"/>
+  <circle cx="1170" cy="-40" r="110" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="22"/>
+  <circle cx="60" cy="330" r="150" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="28"/>
+
+  <!-- two-card stack -->
+  <g transform="rotate(-7 255 238)">
+    <rect x="150" y="205" width="215" height="66" rx="14" fill="url(#cardB)" opacity="0.9"/>
+    <rect x="170" y="224" width="52" height="9" rx="4.5" fill="#006d77" opacity="0.35"/>
+    <rect x="170" y="242" width="86" height="9" rx="4.5" fill="#006d77" opacity="0.22"/>
+  </g>
+  <g transform="rotate(4 270 252)">
+    <rect x="158" y="222" width="225" height="68" rx="14" fill="url(#cardA)"/>
+    <rect x="180" y="240" width="34" height="24" rx="5" fill="none" stroke="#b98a2f" stroke-width="3"/>
+    <rect x="228" y="244" width="96" height="10" rx="5" fill="#006d77" opacity="0.30"/>
+    <rect x="180" y="272" width="120" height="9" rx="4.5" fill="#006d77" opacity="0.20"/>
+  </g>
+
+  <!-- plump wren, cocked tail -->
+  <g>
+    <!-- tail -->
+    <path d="M196 150 L138 66 Q132 56 144 58 L206 78 Q218 82 214 96 L210 148 Z" fill="#eaf6f4"/>
+    <path d="M196 150 L152 76" stroke="#006d77" stroke-opacity="0.25" stroke-width="5" stroke-linecap="round"/>
+    <!-- body -->
+    <ellipse cx="262" cy="158" rx="76" ry="64" fill="#ffffff" transform="rotate(-14 262 158)"/>
+    <!-- head -->
+    <circle cx="322" cy="104" r="42" fill="#ffffff"/>
+    <!-- pale wing -->
+    <path d="M222 128 Q282 108 306 150 Q292 198 238 198 Q206 172 222 128 Z" fill="#cfe9e4"/>
+    <path d="M236 146 Q272 134 292 156" fill="none" stroke="#006d77" stroke-opacity="0.30" stroke-width="5" stroke-linecap="round"/>
+    <path d="M238 168 Q268 158 286 174" fill="none" stroke="#006d77" stroke-opacity="0.22" stroke-width="5" stroke-linecap="round"/>
+    <!-- beak -->
+    <path d="M358 96 L398 108 L358 122 Q350 108 358 96 Z" fill="#f2b544"/>
+    <!-- eye + cheek -->
+    <circle cx="334" cy="98" r="7" fill="#123c40"/>
+    <circle cx="336.5" cy="95.5" r="2.4" fill="#ffffff"/>
+    <circle cx="346" cy="118" r="9" fill="#f6c453" opacity="0.45"/>
+    <!-- legs -->
+    <path d="M252 216 L248 238 M286 214 L288 236" stroke="#f2b544" stroke-width="6" stroke-linecap="round"/>
+    <path d="M236 240 L260 240 M276 238 L300 238" stroke="#f2b544" stroke-width="6" stroke-linecap="round"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="470" y="150" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="92" font-weight="700" letter-spacing="-1" fill="#ffffff">Wren<tspan fill="#a8d8d2">Deck</tspan></text>
+  <text x="474" y="202" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="34" font-weight="500" fill="#d9f0ee">Never let a card credit expire.</text>
+  <text x="474" y="246" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="21" fill="#ffffff" opacity="0.75">A benefit tracker skill for your personal AI agent · Muse · OpenAI dots · Gemini</text>
+</svg>

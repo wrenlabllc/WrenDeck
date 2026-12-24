@@ -44,8 +44,15 @@ section instead.
 Every PR description must include evidence, not just a summary:
 
 - Screenshots of the overview/UI rendered from the fake sample ledger
-  (never a real ledger) for any change touching `assets/` or the UI
-  spec — before/after when behavior changes.
+  (never a real ledger) for any change touching the overview/UI
+  assets (e.g. `assets/overview-template.html`) or the UI spec —
+  before/after when behavior changes.
+- For README/branding assets (e.g. a banner image) with no overview/UI
+  change, embed the rendered asset itself in the PR description as
+  the visual evidence; an overview screenshot does not evidence a
+  branding asset and is not required for one. If the asset cannot be
+  embedded directly, attach a screenshot of it rendered in context
+  (e.g. the README preview).
 - Test evidence: the `python3 tests/run_tests.py` result, and for
   matching/computation changes the fixture numbers before and after.
 - A short "known limits / not verified" section when something could
