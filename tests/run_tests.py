@@ -862,6 +862,23 @@ const reloaded = JSON.parse(JSON.stringify(noBenefits));
 loadLedger(reloaded);
 if ($("content").innerHTML.includes("has-image"))
   throw new Error("removed image reappeared on reload");
+// Unsupported uploads (BMP/AVIF pass an image/* picker but neither
+// render nor validate) are rejected before anything changes or
+// persists: previous image kept, feedback shown, picker restricted.
+setProductImage("example-travel", "data:image/png;base64,iVBORw0KGgo=");
+for (const bad of ["data:image/bmp;base64,Qk0=", "data:image/avif;base64,AAAA"]) {
+  if (setProductImage("example-travel", bad) !== false)
+    throw new Error("unsupported upload accepted: " + bad);
+  html = $("content").innerHTML;
+  if (!html.includes("has-image")
+      || !html.includes("Unsupported image type")
+      || !html.includes('accept="image/png,image/jpeg,image/gif,'
+        + 'image/webp,image/svg+xml"'))
+    throw new Error("unsupported upload not rejected cleanly: " + html);
+  if (JSON.parse(store["wrendeck-product-images"])["example-travel"]
+      !== "data:image/png;base64,iVBORw0KGgo=")
+    throw new Error("unsupported upload was persisted");
+}
 console.log("ok");
 """)
     if out is not None:
@@ -898,6 +915,39 @@ const html = $("content").innerHTML;
 if (!html.includes('class="cardstack"')
     || !html.includes('data-panel-for="card-example-4242"'))
   throw new Error("card stack/panel hooks missing: " + html);
+// Toggle behavior: a card id containing a quote must not be
+// interpolated into a CSS selector, and the starting layout must
+// be committed (forced reflow) before the target styles land in
+// the next frame, or the browser coalesces them and skips the slide.
+globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+let rafCb = null;
+globalThis.requestAnimationFrame = (cb) => { rafCb = cb; };
+const realSetTimeout = setTimeout;
+globalThis.setTimeout = () => 0;
+document.querySelector = () => {
+  throw new Error("card id interpolated into a selector");
+};
+const events = [];
+const panel = { dataset: { panelFor: 'card"4242' }, style: {},
+  animate: true,
+  get scrollHeight() { return 120; },
+  get offsetHeight() { events.push("reflow:" + this.style.height); return 0; } };
+document.querySelectorAll = (sel) =>
+  sel === "[data-panel-for]" ? [panel] : [];
+toggleCard('card"4242', true);
+if (panel.style.height !== "0px" || !events.includes("reflow:0px"))
+  throw new Error("collapsed layout not committed: " + events);
+rafCb();
+if (panel.style.height !== "120px" || panel.style.paddingTop !== "32px")
+  throw new Error("expand target not applied: " + JSON.stringify(panel.style));
+events.length = 0; panel.style = {};
+toggleCard('card"4242', false);
+if (panel.style.height !== "120px" || !events.includes("reflow:120px"))
+  throw new Error("full-height layout not committed: " + events);
+rafCb();
+if (panel.style.height !== "0px")
+  throw new Error("collapse target not applied");
+globalThis.setTimeout = realSetTimeout;
 console.log("ok");
 """)
     if out is not None:

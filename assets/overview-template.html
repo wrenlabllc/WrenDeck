@@ -486,14 +486,19 @@ function faceAttrs(product) {
 }
 const faceScrim = (product) =>
   safeImageRef(product.image_ref) ? '<span class="scrim"></span>' : "";
+const imageErrors = {};  // product_id -> rejection feedback, UI-only
 function productImageControls(product) {
   const has = Boolean(product.image_ref);
   return `<span class="image-controls">
     <label>${has ? "Replace card image" : "Add card image"}
-      <input type="file" accept="image/*"
+      <input type="file"
+        accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
         data-image-input="${esc(product.id)}"></label>
     ${has ? `<button data-image-remove="${esc(product.id)}">
-      Remove image</button>` : ""}</span>`;
+      Remove image</button>` : ""}
+    ${imageErrors[product.id]
+      ? `<span class="muted" role="status">${esc(imageErrors[product.id])}</span>`
+      : ""}</span>`;
 }
 function persistProductImage(productId, ref) {
   if (typeof window.WrenDeckPersistImage === "function") {
@@ -507,12 +512,25 @@ function persistProductImage(productId, ref) {
   try { localStorage.setItem(IMAGE_KEY, JSON.stringify(map)); }
   catch { /* storage unavailable: image lives in memory only */ }
 }
+function rejectUnsupportedImage(productId) {
+  imageErrors[productId] = "Unsupported image type — use PNG, JPEG, "
+    + "GIF, WebP, or SVG. Previous image kept.";
+  render();
+  return false;
+}
 function setProductImage(productId, ref) {
   const product = ledger.products.find((p) => p.id === productId);
-  if (!product) return;
+  if (!product) return false;
+  // Validate an upload before changing or persisting anything: an
+  // unsupported type (BMP, AVIF, ...) would neither render nor
+  // validate in the ledger, so reject it, keep the previous image,
+  // and say so instead of silently dropping the visible background.
+  if (ref && !safeImageRef(ref)) return rejectUnsupportedImage(productId);
+  delete imageErrors[productId];
   if (ref) product.image_ref = ref; else delete product.image_ref;
   persistProductImage(productId, ref || null);
   render();
+  return true;
 }
 function applyStoredImages() {
   if (typeof window.WrenDeckPersistImage === "function") return;
@@ -664,6 +682,12 @@ function render() {
     input.onchange = () => {
       const file = input.files && input.files[0];
       if (!file) return;
+      const supported = ["image/png", "image/jpeg", "image/gif",
+        "image/webp", "image/svg+xml"];
+      if (file.type && !supported.includes(file.type)) {
+        rejectUnsupportedImage(input.dataset.imageInput);
+        return;
+      }
       const reader = new FileReader();
       reader.onload = () =>
         setProductImage(input.dataset.imageInput, String(reader.result));
@@ -729,11 +753,19 @@ function setTracked(productId, benefitId, tracked) {
    (negative margin, zero height) and slides it out; collapse
    slides it back under and only then re-renders collapsed, so the
    layer order never flips mid-animation. */
+function panelFor(cardId) {
+  // Card ids are opaque: compare the stored value instead of
+  // interpolating the id into a CSS selector, where a quote in the
+  // id would make the selector invalid and the toggle throw.
+  return [...document.querySelectorAll("[data-panel-for]")]
+    .find((el) => el.dataset.panelFor === cardId) || null;
+}
 function toggleCard(cardId, expand) {
-  const panel = document.querySelector(`[data-panel-for="${cardId}"]`);
+  const panel = panelFor(cardId);
   if (!expand && panel && panel.animate) {
     const h = panel.scrollHeight;
     panel.style.height = h + "px";
+    void panel.offsetHeight;  // commit start layout before target
     requestAnimationFrame(() => {
       panel.style.height = "0px";
       panel.style.marginTop = "-16px";
@@ -744,11 +776,15 @@ function toggleCard(cardId, expand) {
   }
   setExpanded(cardId, expand);
   if (expand) {
-    const p = document.querySelector(`[data-panel-for="${cardId}"]`);
+    const p = panelFor(cardId);
     if (p && p.animate) {
       const h = p.scrollHeight;
       p.style.height = "0px";
       p.style.paddingTop = "0px";
+      // Commit the collapsed layout before applying the target in
+      // the next frame; otherwise the browser can coalesce both
+      // writes and the panel appears instead of sliding out.
+      void p.offsetHeight;
       requestAnimationFrame(() => {
         p.style.height = h + "px";
         p.style.paddingTop = "32px";

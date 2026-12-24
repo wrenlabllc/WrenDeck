@@ -47,7 +47,16 @@ each platform renders the same content natively.
   styles must not override them by cascade order or specificity,
   and clearing the inline animation styles at the end of an
   expand must land on those same computed values, not snap to
-  different ones.
+  different ones. The transition's starting layout (collapsed on
+  expand, full height on collapse) must be committed — layout
+  forced after applying the starting styles, target styles applied
+  in a later frame — so the browser cannot coalesce start and
+  target into one style change and skip the slide. Card ids are
+  opaque ledger strings: locating a card's panel must not
+  interpolate the id into a CSS selector (an id containing a
+  quote would make the selector invalid and the toggle throw);
+  compare the panel's stored id value instead, so any id the
+  ledger accepts can expand and collapse.
 - **Custom card image (per product):** the user may save their own
   image for a card product; it is stored at the product level
   (shared by every card of that product, like definitions and the
@@ -65,7 +74,14 @@ each platform renders the same content natively.
   else (including entity-encoded delimiters that could decode
   into a remote `url(…)`) must not render, and the ref is
   escaped for its HTML/CSS context (see `ledger-schema.md` for
-  the `image_ref` field and persistence).
+  the `image_ref` field and persistence). Uploads are validated
+  against the supported formats (`png`, `jpeg`, `gif`, `webp`,
+  `svg+xml`) before anything is changed or persisted: the file
+  picker offers only those types, and an unsupported file (e.g.
+  BMP or AVIF) or a data URI that fails the strict form is
+  rejected with visible feedback, the previous image stays in
+  place, and nothing is handed to the host persistence hook or
+  the localStorage fallback.
 - **Per card, expanded:** harvested-vs-fee capsule, fee line
   ("Fee $Y · charged Nov 6") with a slim 12-segment month-tick
   timeline toward the next fee, benefit rows, and fully-used benefits
