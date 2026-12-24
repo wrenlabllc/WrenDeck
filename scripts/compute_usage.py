@@ -15,10 +15,45 @@ import argparse
 import calendar
 import json
 import sys
-from datetime import date
+from datetime import date, timedelta
+
+PERIOD_MONTHS = {"monthly": 1, "quarterly": 3, "semiannual": 6, "annual": 12}
 
 
-def period_bounds(period, as_of):
+def _add_months(d, months):
+    total = d.year * 12 + (d.month - 1) + months
+    y, m = divmod(total, 12)
+    m += 1
+    return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
+
+
+def anniversary_period_bounds(period, as_of, anchor):
+    """Period containing as_of, anchored on the card anniversary.
+
+    Periods tile forward/backward from the anchor date in steps of the
+    period length; period_end is the day before the next period starts.
+    """
+    step = PERIOD_MONTHS[period]
+    # Estimate whole steps from anchor to as_of, then adjust by one step
+    # either way (day-of-month clamping can shift the estimate).
+    months = (as_of.year - anchor.year) * 12 + (as_of.month - anchor.month)
+    k = months // step
+    while _add_months(anchor, (k + 1) * step) <= as_of:
+        k += 1
+    while _add_months(anchor, k * step) > as_of:
+        k -= 1
+    start = _add_months(anchor, k * step)
+    end = _add_months(anchor, (k + 1) * step) - timedelta(days=1)
+    return start, end
+
+
+def period_bounds(period, as_of, reset="calendar", anchor=None):
+    if period not in PERIOD_MONTHS:
+        raise ValueError(f"unknown period: {period}")
+    if reset == "anniversary":
+        if anchor is None:
+            return None, None  # unsupported without an anniversary anchor
+        return anniversary_period_bounds(period, as_of, anchor)
     y, m = as_of.year, as_of.month
     if period == "monthly":
         start = date(y, m, 1)
@@ -52,14 +87,20 @@ def compute(ledger, txns, as_of):
         product = products[card["product_id"]]
         card_txns = by_account.get(card.get("connector_account_ref"), [])
         history_start = date.fromisoformat(card["history_start"])
+        anchor = (date.fromisoformat(card["anniversary_date"])
+                  if card.get("anniversary_date") else None)
         benefits_out = []
         for benefit in product["benefits"]:
-            start, end = period_bounds(benefit["period"], as_of)
+            start, end = period_bounds(
+                benefit["period"], as_of,
+                reset=benefit.get("reset", "calendar"), anchor=anchor)
             amount = benefit["amount_cents"]
             labels = [s.lower() for s in benefit.get("credit_labels", [])]
             merchants = [s.lower() for s in benefit.get("eligible_merchants", [])]
             evidence, claimed, pending_spend = [], 0, 0
             for t in card_txns:
+                if start is None:  # anniversary reset without an anchor
+                    break
                 d = date.fromisoformat(t["date"])
                 if not (start <= d <= end) or t.get("status") == "pending":
                     continue
@@ -72,32 +113,46 @@ def compute(ledger, txns, as_of):
                     s in merchant or s in desc for s in merchants
                 ):
                     pending_spend += t["amount_cents"]
-            if benefit.get("untrackable"):
+            threshold = benefit.get("spend_threshold_cents") or 0
+            if benefit.get("untrackable") or start is None:
+                # Transaction-invisible, or anniversary reset with no
+                # anchor on the card: never present exact figures.
                 state, claimed = "unknown", 0
-            elif start < history_start and not evidence:
-                state, claimed = "unknown", 0
+            elif start < history_start:
+                # Incomplete coverage stays unknown even when some
+                # labeled credits are visible; claimed is a floor.
+                claimed = min(claimed, amount)
+                state = "unknown"
             elif claimed > 0:
                 claimed = min(claimed, amount)
                 state = "used" if claimed >= amount else "partial"
-            elif pending_spend > 0:
-                claimed = min(pending_spend, amount)
+            elif pending_spend > 0 and pending_spend >= threshold:
+                # Merchant fallback. With a spend threshold the credit
+                # is earned only once eligible spend reaches it; below
+                # the threshold nothing is claimed yet.
+                claimed = amount if threshold else min(pending_spend, amount)
                 state = "pending"
             else:
                 state = "unused"
             remaining = max(amount - claimed, 0)
-            tracked = benefit.get("tracked", True) and not benefit.get("untrackable", False)
+            active = benefit.get("status", "active") != "ended"
+            tracked = (benefit.get("tracked", True) and active
+                       and not benefit.get("untrackable", False))
             if tracked and remaining > 0 and state != "unknown":
                 expiring[end.isoformat()] = expiring.get(end.isoformat(), 0) + remaining
             benefits_out.append({
                 "benefit_id": benefit["id"],
                 "name": benefit["name"],
                 "tracked": benefit.get("tracked", True),
+                "status": benefit.get("status", "active"),
                 "untrackable": benefit.get("untrackable", False),
-                "period_start": start.isoformat(),
-                "period_end": end.isoformat(),
+                "period_start": start.isoformat() if start else None,
+                "period_end": end.isoformat() if end else None,
                 "amount_cents": amount,
                 "claimed_cents": claimed,
                 "remaining_cents": remaining,
+                "eligible_spend_cents": pending_spend,
+                "spend_threshold_cents": threshold,
                 "state": state,
                 "evidence": [
                     {"date": t["date"], "amount_cents": t["amount_cents"],

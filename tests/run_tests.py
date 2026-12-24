@@ -6,7 +6,11 @@ Run: python3 tests/run_tests.py   (also collectable by pytest)
 import copy
 import importlib.util
 import json
+import os
 import pathlib
+import re
+import shutil
+import subprocess
 from datetime import date
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -71,6 +75,185 @@ def test_period_bounds():
         date(2026, 7, 1), date(2026, 12, 31))
     assert compute_usage.period_bounds("monthly", date(2026, 2, 15)) == (
         date(2026, 2, 1), date(2026, 2, 28))
+
+
+def benefit_of(result, card_id, benefit_id):
+    card = next(c for c in result["cards"] if c["card_id"] == card_id)
+    return next(b for b in card["benefits"] if b["benefit_id"] == benefit_id)
+
+
+def test_ended_benefit_excluded_from_totals():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["products"][0]["benefits"][0]["status"] = "ended"  # dining
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["status"] == "ended"  # retained for history
+    assert "2026-03-31" not in result["expiring_by_date"]
+    assert result["headline"] == {"amount_cents": 6000, "by": "2026-12-31"}
+
+
+def test_anniversary_reset_uses_anchor():
+    assert compute_usage.period_bounds(
+        "annual", date(2026, 2, 15), reset="anniversary",
+        anchor=date(2025, 6, 15)) == (date(2025, 6, 15), date(2026, 6, 14))
+    assert compute_usage.period_bounds(
+        "quarterly", date(2026, 2, 15), reset="anniversary",
+        anchor=date(2025, 6, 15)) == (date(2025, 12, 15), date(2026, 3, 14))
+    # No anchor: unsupported, never calendar boundaries.
+    assert compute_usage.period_bounds(
+        "annual", date(2026, 2, 15), reset="anniversary") == (None, None)
+
+    ledger = copy.deepcopy(LEDGER)
+    ledger["products"][1]["benefits"][0]["reset"] = "anniversary"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "unknown"
+    assert airline["period_start"] is None and airline["period_end"] is None
+    assert "2026-12-31" not in result["expiring_by_date"]
+
+    ledger["cards"][1]["anniversary_date"] = "2025-06-15"
+    ledger["cards"][1]["history_start"] = "2025-01-01"  # covers the period
+    assert validate_ledger.validate(ledger) == []
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert (airline["period_start"], airline["period_end"]) == (
+        "2025-06-15", "2026-06-14")
+    assert result["expiring_by_date"]["2026-06-14"] == 6000
+
+
+def test_spend_threshold_gates_merchant_fallback():
+    ledger = copy.deepcopy(LEDGER)
+    benefit = ledger["products"][1]["benefits"][0]  # $100 airline credit
+    benefit["amount_cents"] = 5000
+    benefit["spend_threshold_cents"] = 100000  # requires $1,000 spend
+    txns = [{"account_ref": "sample-acct-2", "amount_cents": 5000,
+             "date": "2026-02-09", "description": "SAMPLE AIRLINES",
+             "merchant": "Sample Airlines", "status": "posted"}]
+    result = compute_usage.compute(ledger, txns, date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "unused"
+    assert airline["claimed_cents"] == 0
+    assert airline["remaining_cents"] == 5000
+    assert airline["eligible_spend_cents"] == 5000
+    assert result["expiring_by_date"]["2026-12-31"] == 5000
+
+    txns[0]["amount_cents"] = 100000  # threshold met
+    result = compute_usage.compute(ledger, txns, date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "pending"
+    assert airline["claimed_cents"] == 5000
+    assert airline["remaining_cents"] == 0
+
+
+def test_partial_history_stays_unknown_with_evidence():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["cards"][0]["history_start"] = "2026-02-01"  # quarter began Jan 1
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["state"] == "unknown"
+    assert dining["claimed_cents"] == 2000  # observed floor, not exact
+    assert "2026-03-31" not in result["expiring_by_date"]
+
+
+def test_validator_requires_progress_array():
+    bad = copy.deepcopy(LEDGER)
+    del bad["cards"][0]["progress"]
+    errors = validate_ledger.validate(bad)
+    assert any("progress is required" in e for e in errors), errors
+    bad["cards"][0]["progress"] = {}
+    errors = validate_ledger.validate(bad)
+    assert any("progress is required" in e for e in errors), errors
+
+
+def run_template_js(extra, tz="Australia/Sydney"):
+    """Run the template's script under Node with a minimal DOM stub."""
+    if not shutil.which("node"):
+        return None
+    html = (ROOT / "assets" / "overview-template.html").read_text(encoding="utf-8")
+    script = re.search(r"<script>(.*)</script>", html, re.S).group(1)
+    stub = """
+const __els = {};
+globalThis.window = globalThis;
+globalThis.document = {
+  getElementById: (id) => __els[id] ??= { textContent: "", innerHTML: "",
+    hidden: false, addEventListener() {}, setAttribute() {} },
+  querySelectorAll: () => [],
+};
+"""
+    proc = subprocess.run(
+        ["node"], input=stub + script + "\n" + extra,
+        capture_output=True, text=True,
+        env={**os.environ, "TZ": tz}, timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+def test_template_sample_provenance():
+    out = run_template_js("""
+for (const p of SAMPLE_LEDGER.products) {
+  if (!p.source?.startsWith("https://example.com/")) throw new Error("product source");
+  for (const b of p.benefits) {
+    if (!b.source?.startsWith("https://example.com/")) throw new Error(b.id + " source");
+    if (!b.researched_at || b.ttl_days !== 90) throw new Error(b.id + " research meta");
+  }
+}
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_untrackable_without_progress_stays_visible():
+    out = run_template_js("""
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.cards[0].progress = data.cards[0].progress
+  .filter((p) => p.benefit_id !== "rideshare-cash");
+loadLedger(data);
+const row = rows().find((r) => r.benefit.id === "rideshare-cash");
+if (!row) throw new Error("untrackable row vanished");
+if (!benefitRow(row, false).includes("can't track")) throw new Error("unlabeled");
+if (!$("footer").textContent.includes("Rideshare cash"))
+  throw new Error("missing from honesty footer: " + $("footer").textContent);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_ended_and_pending_unknown_labels():
+    out = run_template_js("""
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].benefits[0].status = "ended";
+data.cards[0].progress[0].state = "pending";
+loadLedger(data);
+const dining = rows().find((r) => r.benefit.id === "dining-credit");
+if (isLive(dining)) throw new Error("ended benefit is live");
+if (!benefitRow(dining, false).includes("ended")) throw new Error("no ended label");
+if (!benefitRow(dining, false).includes("credit not posted"))
+  throw new Error("pending not qualified");
+const rideshare = rows().find((r) => r.benefit.id === "rideshare-cash");
+const html = benefitRow(rideshare, false);
+if (!html.includes("unknown") || html.includes(" claimed"))
+  throw new Error("unknown rendered as proven: " + html);
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
+def test_template_frame_end_calendar_dates():
+    # East of UTC, early morning: the frame end must still be the
+    # calendar last day, and a benefit expiring that day is included.
+    out = run_template_js("""
+const end = frameEndIso("month", new Date(2026, 1, 15, 8, 0));
+if (end !== "2026-02-28") throw new Error("frame end " + end);
+if (!("2026-02-28" <= end)) throw new Error("last-day expiry excluded");
+if (frameEndIso("quarter", new Date(2026, 1, 15, 8, 0)) !== "2026-03-31")
+  throw new Error("quarter end");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
 
 
 def main():

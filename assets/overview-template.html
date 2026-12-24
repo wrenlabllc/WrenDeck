@@ -95,18 +95,30 @@ const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
   person: { id: "sample-person", display_name: "Sample User" },
   products: [{
     id: "example-travel", name: "Example Travel Rewards Card",
-    identity: { issuing_bank: { name: "Example Bank" }, network: "ExampleNet",
-                aliases: ["Example Travel"] },
+    identity: { issuing_bank: { name: "Example Bank", confidence: "high",
+                  source: "https://example.com/travel-terms" },
+                network: "ExampleNet", aliases: ["Example Travel"] },
+    source: "https://example.com/travel-benefits",
     researched_at: "2026-01-05", ttl_days: 90,
     benefits: [
       { id: "dining-credit", name: "Dining credit", amount_cents: 5000,
-        period: "quarterly", tracked: true, eligible_merchants: ["Sample Bistro"] },
+        period: "quarterly", reset: "calendar", tracked: true,
+        eligible_merchants: ["Sample Bistro"],
+        credit_labels: ["EXAMPLE DINING CREDIT"],
+        source: "https://example.com/travel-benefits",
+        researched_at: "2026-01-05", ttl_days: 90 },
       { id: "lounge-credit", name: "Lounge credit", amount_cents: 20000,
-        period: "annual", tracked: false, eligible_merchants: [] },
+        period: "annual", reset: "calendar", tracked: false,
+        eligible_merchants: [], credit_labels: ["EXAMPLE LOUNGE CREDIT"],
+        source: "https://example.com/travel-benefits",
+        researched_at: "2026-01-05", ttl_days: 90 },
       { id: "rideshare-cash", name: "Rideshare cash", amount_cents: 1000,
-        period: "monthly", tracked: true, untrackable: true,
+        period: "monthly", reset: "calendar", tracked: true,
+        untrackable: true,
         untrackable_reason: "Paid into the rideshare account.",
-        eligible_merchants: [] }
+        eligible_merchants: [], credit_labels: [],
+        source: "https://example.com/travel-benefits",
+        researched_at: "2026-01-05", ttl_days: 90 }
     ]
   }],
   cards: [{
@@ -136,20 +148,46 @@ const money = (c) => "$" + (c / 100).toLocaleString(undefined,
   { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
-const daysLeft = (iso) => Math.ceil((new Date(iso) - new Date()) / 86400000);
+/* Calendar dates are compared as ISO strings, never as instants:
+   parsing "2026-02-28" as UTC midnight against a local-time endpoint
+   drops last-day expiries in time zones east of UTC. */
+const isoLocal = (d) => [d.getFullYear(),
+  String(d.getMonth() + 1).padStart(2, "0"),
+  String(d.getDate()).padStart(2, "0")].join("-");
+const parseIsoLocal = (iso) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const daysLeft = (iso) => Math.round(
+  (parseIsoLocal(iso) - parseIsoLocal(isoLocal(new Date()))) / 86400000);
+function frameEndIso(which, now = new Date()) {
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (which === "week") end.setDate(end.getDate() + (7 - end.getDay()) % 7);
+  if (which === "month") end.setMonth(end.getMonth() + 1, 0);
+  if (which === "quarter") end.setMonth(end.getMonth() - end.getMonth() % 3 + 3, 0);
+  return isoLocal(end);
+}
 
 function rows() {  // flattened benefit rows joined product+card+progress
+  // Rows come from product benefit definitions, not progress entries,
+  // so a benefit with no progress record yet (above all an
+  // untrackable one) stays visible and labeled instead of vanishing.
   const out = [];
   for (const card of ledger.cards) {
     const product = ledger.products.find((p) => p.id === card.product_id);
-    for (const prog of card.progress) {
-      const benefit = product.benefits.find((b) => b.id === prog.benefit_id);
+    for (const benefit of product.benefits) {
+      const prog = (card.progress || [])
+        .find((p) => p.benefit_id === benefit.id) || {
+          benefit_id: benefit.id, period_start: null, period_end: null,
+          claimed_cents: 0, remaining_cents: benefit.amount_cents,
+          state: "unknown", missing: true };
       out.push({ card, product, benefit, prog });
     }
   }
   return out;
 }
 const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
+  && r.benefit.status !== "ended" && !r.prog.missing
   && r.prog.remaining_cents > 0 && r.prog.state !== "unknown";
 function identityText(p) {
   const i = p.identity || {};
@@ -168,7 +206,12 @@ function matches(r) {
 }
 function pill(r) {
   if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
+  if (r.benefit.status === "ended") return '<span class="pill">ended</span>';
   if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
+  if (r.prog.state === "pending")
+    return '<span class="pill amber">credit pending</span>';
+  if (r.prog.state === "unknown" || !r.prog.period_end)
+    return '<span class="pill">unknown</span>';
   const d = daysLeft(r.prog.period_end);
   const cls = d <= 2 ? "pill red" : d <= 7 ? "pill amber" : "pill";
   return `<span class="${cls}">${d} days left</span>`;
@@ -179,12 +222,32 @@ function benefitRow(r, showCard) {
   const label = showCard
     ? `${esc(r.benefit.name)} · ${esc(r.product.name)} •••• ${esc(r.card.last_four)}`
     : esc(r.benefit.name);
-  return `<div class="row${r.benefit.untrackable || !r.benefit.tracked ? " greyed" : ""}">
+  const greyed = r.benefit.untrackable || !r.benefit.tracked
+    || r.benefit.status === "ended";
+  // Pending and unknown figures are estimates, never proven claims:
+  // label them as such instead of rendering ordinary claimed/left.
+  let amt, detail;
+  if (r.prog.state === "pending") {
+    amt = `${money(r.prog.remaining_cents)} left if credit posts`;
+    detail = `${money(r.prog.claimed_cents)} pending — eligible spend seen, `
+      + `issuer credit not posted yet (of ${money(r.benefit.amount_cents)})`;
+  } else if (r.prog.state === "unknown") {
+    amt = `up to ${money(r.prog.remaining_cents)} left (unknown)`;
+    detail = r.benefit.untrackable
+      ? "can't track from transactions"
+      : "usage unknown — history incomplete or not computed yet";
+  } else {
+    amt = `${money(r.prog.remaining_cents)} left`;
+    detail = `${money(r.prog.claimed_cents)} of ${money(r.benefit.amount_cents)} claimed`;
+  }
+  const expires = r.prog.period_end
+    ? `expires ${esc(r.prog.period_end)}` : "no current period computed";
+  return `<div class="row${greyed ? " greyed" : ""}">
     <div>${label}</div><div>${pill(r)}</div>
     <div class="capsule"><div class="fill" style="width:${pct}%"></div>
-      <span class="amt">${money(r.prog.remaining_cents)} left</span></div>
-    <div class="muted">expires ${esc(r.prog.period_end)}</div>
-    <div class="muted">${money(r.prog.claimed_cents)} of ${money(r.benefit.amount_cents)} claimed</div>
+      <span class="amt">${amt}</span></div>
+    <div class="muted">${expires}</div>
+    <div class="muted">${detail}</div>
   </div>`;
 }
 function render() {
@@ -209,18 +272,14 @@ function render() {
 
   let html = "";
   if (tab === "todo") {
-    const now = new Date();
-    const end = new Date(now);
-    if (frame === "week") end.setDate(now.getDate() + (7 - now.getDay()) % 7);
-    if (frame === "month") end.setMonth(now.getMonth() + 1, 0);
-    if (frame === "quarter") end.setMonth(now.getMonth() - now.getMonth() % 3 + 3, 0);
+    const endIso = frameEndIso(frame);
     const due = live.filter(matches)
-      .filter((r) => new Date(r.prog.period_end) <= end)
+      .filter((r) => r.prog.period_end && r.prog.period_end <= endIso)
       .sort((a, b) => a.prog.period_end.localeCompare(b.prog.period_end)
         || b.prog.remaining_cents - a.prog.remaining_cents);
     const total = due.reduce((s, r) => s + r.prog.remaining_cents, 0);
     html = `<div class="panel"><strong>${money(total)}</strong>
-      <span class="muted">expiring by ${end.toISOString().slice(0, 10)} ·
+      <span class="muted">expiring by ${endIso} ·
       rows clear automatically when a credit posts — no check-off</span>`
       + due.map((r) => benefitRow(r, true)).join("") + "</div>";
   } else {

@@ -27,6 +27,7 @@ cards[]               progress lives here, per individual card
   product_id          which product's definitions apply
   last_four           masked identifier only
   history_start       first date transaction history covers
+  anniversary_date    optional; anchors anniversary-reset periods
   fee                 amount, last charged, next expected (per card)
   progress[]          per benefit, current period: claimed, remaining,
                       state, evidence transactions
@@ -54,4 +55,7 @@ Key rules:
 must state here whether existing ledgers remain valid, and if not,
 how the agent migrates them in place (preserving tracked selections,
 alerts sent, and declined cards). Version 1 is the initial schema; no
-migrations yet.
+migrations yet. The optional card `anniversary_date` was added within
+version 1: existing ledgers remain valid unchanged (no version bump),
+and anniversary-reset benefits on cards without it compute as
+`unknown` until the agent records the date.

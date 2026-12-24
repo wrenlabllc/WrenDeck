@@ -12,6 +12,12 @@ monthly = calendar month, quarterly = calendar quarter, semiannual =
 Jan–Jun / Jul–Dec, annual = calendar year. `period_end` is the expiry
 date shown to the user.
 
+Anniversary-reset periods tile from the card's `anniversary_date` in
+steps of the period length (an annual benefit anchored 2026-06-15 runs
+Jun 15 – Jun 14). If the card has no `anniversary_date`, the period is
+unsupported: report the benefit `unknown` with no period dates rather
+than substituting calendar boundaries.
+
 ## Claimed amount, in priority order
 
 1. **Issuer-labeled statement credits (primary).** Negative
@@ -41,13 +47,21 @@ posted but value remains.
   trigger early re-research (see `benefit-research.md`).
 - Pending transactions do not prove claims.
 - Spend-threshold benefits: track eligible spend toward the threshold
-  separately; alert only if the threshold is reachable in the period.
+  separately (`eligible_spend_cents`); the merchant fallback claims
+  nothing until eligible spend reaches `spend_threshold_cents`, then
+  the full credit is `pending`. Alert only if the threshold is
+  reachable in the period.
+- Ended benefits (`status: "ended"`) stay in the ledger for history
+  but never enter expiring totals, the headline, or alerts.
 
 ## Partial history
 
 If `period_start` is before the card's `history_start`, the period is
-`unknown`, not zero. Harvested totals covering partial history are
-labeled partial, with the history start date shown.
+`unknown`, not zero — even when some labeled credits are visible,
+since earlier ones may be missing; claimed is then a floor, remaining
+is not exact, and the benefit stays out of expiring totals. Harvested
+totals covering partial history are labeled partial, with the history
+start date shown.
 
 ## Harvested vs annual fee
 

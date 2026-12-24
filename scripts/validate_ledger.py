@@ -84,6 +84,16 @@ def validate(ledger):
                 err(f"benefit {pid}/{bid}: amount_cents must be a non-negative integer")
             if b.get("period") not in PERIODS:
                 err(f"benefit {pid}/{bid}: period must be one of {sorted(PERIODS)}")
+            if b.get("reset", "calendar") not in {"calendar", "anniversary"}:
+                err(f"benefit {pid}/{bid}: reset must be calendar or anniversary")
+            if b.get("status", "active") not in {"active", "ended"}:
+                err(f"benefit {pid}/{bid}: status must be active or ended")
+            if b.get("spend_threshold_cents") is not None and (
+                not isinstance(b["spend_threshold_cents"], int)
+                or b["spend_threshold_cents"] < 0
+            ):
+                err(f"benefit {pid}/{bid}: spend_threshold_cents must be a "
+                    "non-negative integer")
             if not isinstance(b.get("tracked"), bool):
                 err(f"benefit {pid}/{bid}: tracked must be a boolean")
             if b.get("researched_at") is not None and not is_date(b["researched_at"]):
@@ -108,11 +118,16 @@ def validate(ledger):
             err(f"card {cid}: account_type invalid")
         if not is_date(c.get("history_start", "")):
             err(f"card {cid}: history_start must be an ISO date")
+        if c.get("anniversary_date") is not None and not is_date(
+                c["anniversary_date"]):
+            err(f"card {cid}: anniversary_date must be an ISO date")
         fee = c.get("fee") or {}
         for field in ("last_charged", "next_expected"):
             if fee.get(field) is not None and not is_date(fee[field]):
                 err(f"card {cid}: fee.{field} must be an ISO date")
-        for prog in c.get("progress", []):
+        if not isinstance(c.get("progress"), list):
+            err(f"card {cid}: progress is required and must be an array")
+        for prog in c.get("progress") or []:
             bid = prog.get("benefit_id")
             if bid not in benefit_ids.get(c.get("product_id"), set()):
                 err(f"card {cid}: progress benefit_id {bid!r} not in product")
