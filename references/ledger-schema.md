@@ -42,6 +42,13 @@ Key rules:
 - **Definitions and tracked/ignored selection are product-level.**
   A second card of the same product inherits them silently.
 - **Progress, fee schedule, and harvested totals are card-level.**
+  `harvested_cents` is optional; absence means not computed, never
+  zero (renderers label it uncomputed).
+- **Every product carries an explicit `benefits` array** (`[]` for a
+  detected product with no trackable benefits). Omitting it is
+  invalid: consumers dereference it directly, so the validator must
+  reject a missing/non-array `benefits` rather than treating it as
+  empty.
 - `progress.state` is one of `unused`, `partial`, `used`, `pending`
   (qualifying charge seen, credit not yet posted), `unknown`
   (period before `history_start`, untrackable, missing connector

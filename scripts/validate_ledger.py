@@ -72,8 +72,10 @@ def validate(ledger):
                         err(f"product {pid}: identity.{field}.name is required")
                     if inst.get("confidence") not in CONFIDENCE | {None}:
                         err(f"product {pid}: identity.{field}.confidence invalid")
+        if not isinstance(p.get("benefits"), list):
+            err(f"product {pid}: benefits is required and must be an array")
         bids = set()
-        for b in p.get("benefits", []):
+        for b in p.get("benefits") or []:
             bid = b.get("id")
             if not bid or bid in bids:
                 err(f"product {pid}: benefit id missing or duplicated: {bid!r}")

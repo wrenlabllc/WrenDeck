@@ -22,9 +22,16 @@ each platform renders the same content natively.
   actual cards.
 - **Wallet-stack cards:** each card looks like a physical card —
   deep-petrol face (shade varies by product), product name, bank,
-  •••• last four, expiring amount. Collapsed cards tuck behind the
-  expanded one. The card with the soonest expiring value starts
-  expanded; expand/collapse choices persist.
+  •••• last four, expiring amount. Within each product group,
+  collapsed cards tuck behind the expanded one as compact card
+  faces (no benefit panel) with a disclosure control
+  (`aria-expanded`); the card with the soonest expiring tracked
+  value starts expanded and the others start collapsed (a product
+  with no live expiring value expands its first card). Toggling a
+  card shows/hides its panel, and expand/collapse choices persist
+  across re-renders as a UI-only `{card_id: expanded}` map in
+  localStorage (`wrendeck-expanded`) — never the ledger, and
+  separate from the tracked-selection persistence below.
 - **Per card, expanded:** harvested-vs-fee capsule, fee line
   ("Fee $Y · charged Nov 6") with a slim 12-segment month-tick
   timeline toward the next fee, benefit rows, and fully-used benefits
@@ -40,7 +47,8 @@ each platform renders the same content natively.
   never render it as zero or omit the requirement.
 - **Fee offset is prominent,** never a footer: "Harvested $X of $Y
   this year · annual fee $Z". Arithmetic only, no verdict. Partial
-  history is labeled partial.
+  history is labeled partial. Absent `harvested_cents` means not
+  computed: render "Harvested not computed", never "Harvested $0".
 
 ## Tabs and tools
 
@@ -63,7 +71,11 @@ each platform renders the same content natively.
   host-persisted selection already in the loaded ledger.
 - **Search** — across benefit name, merchant/keyword, product, issuer,
   last four; ignored and untrackable results labeled with remaining
-  amount and expiry where applicable.
+  amount and expiry where applicable. One shared predicate for every
+  tab, including What I track: multiword queries match word-by-word
+  (every word must hit), and merchant keywords and the product's
+  cards' last fours match in the checklist exactly as in Overview,
+  so a benefit found by search can be toggled without clearing it.
 - **Issuer filter chips** — scope Overview, To do, and What I track,
   including the hero headline and aggregates (a filtered view never
   advertises another issuer's value); alias-aware (issuing bank,

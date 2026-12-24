@@ -152,7 +152,7 @@ def compute(ledger, txns, as_of):
             if tracked and remaining > 0 and state != "unknown":
                 by_date = expiring.setdefault(currency, {})
                 by_date[end.isoformat()] = by_date.get(end.isoformat(), 0) + remaining
-            benefits_out.append({
+            entry = {
                 "benefit_id": benefit["id"],
                 "name": benefit["name"],
                 "currency": currency,
@@ -164,14 +164,20 @@ def compute(ledger, txns, as_of):
                 "amount_cents": amount,
                 "claimed_cents": claimed,
                 "remaining_cents": remaining,
-                "eligible_spend_cents": pending_spend,
                 "spend_threshold_cents": threshold,
                 "state": state,
                 "evidence": [
                     {"date": t["date"], "amount_cents": t["amount_cents"],
                      "description": t["description"]} for t in evidence
                 ],
-            })
+            }
+            # Eligible spend is omitted, not zero, when it cannot be
+            # computed (no connector mapping, anniversary reset with
+            # no anchor, untrackable): absent means not computed, so
+            # persisting this result preserves that distinction.
+            if mapped and start is not None and not benefit.get("untrackable"):
+                entry["eligible_spend_cents"] = pending_spend
+            benefits_out.append(entry)
         cards_out.append({
             "card_id": card["id"],
             "product_id": card["product_id"],

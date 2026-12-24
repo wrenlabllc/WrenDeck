@@ -34,6 +34,13 @@
               aspect-ratio:1.586; display:flex; flex-direction:column;
               justify-content:space-between; max-height:230px; }
   .cardface .num { letter-spacing:.14em; font-size:1.05rem; }
+  /* Wallet stack: collapsed cards tuck behind as compact faces. */
+  .cardface.collapsed { aspect-ratio:auto; max-height:none;
+    padding:12px 18px; margin-top:6px; gap:4px; }
+  .cardface .expand { align-self:flex-start; background:transparent;
+    color:#fff; border:1px solid rgba(255,255,255,.65);
+    border-radius:999px; padding:4px 12px; cursor:pointer;
+    font-size:.85rem; }
   .panel { background:var(--card); border:1px solid var(--line);
            border-radius:16px; padding:16px; margin-top:10px; }
   .fee { display:flex; justify-content:space-between; gap:12px;
@@ -248,13 +255,24 @@ function matchesIssuer(product) {
   return !issuer || identityText(product).toLowerCase()
     .includes(issuer.toLowerCase());
 }
+/* One shared search predicate for every tab: multiword queries match
+   word-by-word over benefit name, eligible merchants, product,
+   issuer identity, and card last fours. What I track uses the same
+   semantics (with all of the product's cards), so a benefit found
+   by merchant or last four can be toggled without clearing search. */
+function queryMatches(hayParts) {
+  if (!query.trim()) return true;
+  const hay = hayParts.filter(Boolean).join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean)
+    .every((w) => hay.includes(w));
+}
+function benefitHay(product, benefit, lastFours) {
+  return [benefit.name, ...(benefit.eligible_merchants || []),
+    product.name, identityText(product), ...lastFours];
+}
 function matches(r) {
   if (!matchesIssuer(r.product)) return false;
-  if (!query) return true;
-  const hay = [r.benefit.name, ...(r.benefit.eligible_merchants || []),
-    r.product.name, identityText(r.product), r.card.last_four]
-    .join(" ").toLowerCase();
-  return query.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+  return queryMatches(benefitHay(r.product, r.benefit, [r.card.last_four]));
 }
 function pill(r) {
   if (r.card.status === "archived") return '<span class="pill">archived</span>';
@@ -318,6 +336,43 @@ function benefitRow(r, showCard) {
     <div class="muted">${detail}</div>
   </div>`;
 }
+/* Wallet stack expansion: within a product, the card with the
+   soonest expiring tracked value starts expanded, the rest start
+   collapsed. User choices persist across re-renders as a UI-only
+   {card_id: expanded} map in localStorage — never the ledger. */
+const EXPANDED_KEY = "wrendeck-expanded";
+let expandedChoice = null;  // loaded lazily; {} when unavailable
+function loadExpandedChoice() {
+  if (expandedChoice) return expandedChoice;
+  try {
+    expandedChoice = JSON.parse(localStorage.getItem(EXPANDED_KEY) || "{}");
+  } catch { expandedChoice = {}; }
+  if (!expandedChoice || typeof expandedChoice !== "object")
+    expandedChoice = {};
+  return expandedChoice;
+}
+function setExpanded(cardId, expanded) {
+  loadExpandedChoice()[cardId] = Boolean(expanded);
+  try { localStorage.setItem(EXPANDED_KEY, JSON.stringify(expandedChoice)); }
+  catch { /* storage unavailable: choice lives in memory only */ }
+  render();
+}
+function defaultExpandedCardId(cards, productRows) {
+  let best = null, bestEnd = null;
+  for (const card of cards) {
+    const ends = productRows
+      .filter((r) => r.card.id === card.id && isLive(r))
+      .map((r) => r.prog.period_end).sort();
+    if (ends.length && (bestEnd === null || ends[0] < bestEnd)) {
+      best = card.id; bestEnd = ends[0];
+    }
+  }
+  return best ?? cards[0]?.id;
+}
+function isExpanded(card, defaultId) {
+  const choice = loadExpandedChoice()[card.id];
+  return typeof choice === "boolean" ? choice : card.id === defaultId;
+}
 function render() {
   const all = rows();
   const live = all.filter(isLive);
@@ -356,10 +411,13 @@ function render() {
   } else if (tab === "track") {
     for (const product of ledger.products) {
       if (!matchesIssuer(product)) continue;
-      const benefits = product.benefits.filter((b) => !query
-        || [b.name, product.name, identityText(product)]
-          .join(" ").toLowerCase().includes(query.toLowerCase()));
+      const lastFours = ledger.cards
+        .filter((c) => c.product_id === product.id).map((c) => c.last_four);
+      const benefits = product.benefits.filter((b) =>
+        queryMatches(benefitHay(product, b, lastFours)));
       if (!benefits.length && product.benefits.length) continue;
+      if (!product.benefits.length && !queryMatches(
+        [product.name, identityText(product), ...lastFours])) continue;
       html += `<div class="product"><h2>${esc(product.name)}
         <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
         <span class="muted">applies to every card of this product</span></div>
@@ -388,9 +446,8 @@ function render() {
         // Detected account with nothing to track: show it greyed so it
         // is distinguishable from an account that was not detected.
         if (!matchesIssuer(product)) continue;
-        if (query && ![product.name, identityText(product),
-            ...cards.map((c) => c.last_four)].join(" ").toLowerCase()
-            .includes(query.toLowerCase())) continue;
+        if (!queryMatches([product.name, identityText(product),
+            ...cards.map((c) => c.last_four)])) continue;
         html += `<div class="product"><h2>${esc(product.name)}
           <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
           <span class="muted">no trackable benefits</span></div>`;
@@ -407,15 +464,30 @@ function render() {
       html += `<div class="product"><h2>${esc(product.name)}
         <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
         <span class="muted">${expiring} expiring</span></div>`;
-      for (const card of cards) {
+      const visibleCards = cards.filter((card) =>
+        productRows.some((r) => r.card.id === card.id));
+      const defaultId = defaultExpandedCardId(visibleCards, productRows);
+      for (const card of visibleCards) {
         const cardRows = productRows.filter((r) => r.card.id === card.id);
-        if (!cardRows.length) continue;
         const fee = card.fee || {};
-        html += `<div class="cardface"><div>${esc(product.name)}</div>
+        const expanded = isExpanded(card, defaultId);
+        const cardExpiring = formatTotals(
+          totalsByCurrency(cardRows.filter(isLive)));
+        // Absent harvested_cents is not computed, never $0.
+        const harvested = typeof card.harvested_cents === "number"
+          ? `Harvested ${money(card.harvested_cents)}${card.harvested_partial ? " (partial)" : ""}`
+          : "Harvested not computed";
+        html += `<div class="cardface${expanded ? "" : " collapsed"}">
+          <div>${esc(product.name)}</div>
           <div class="num">•••• ${esc(card.last_four)}</div>
-          <div>${esc(product.identity?.issuing_bank?.name || "")}</div></div>
-          <div class="panel">
-          <div class="fee"><span>Harvested ${money(card.harvested_cents || 0)}${card.harvested_partial ? " (partial)" : ""}</span>
+          <div>${esc(product.identity?.issuing_bank?.name || "")} ·
+            ${cardExpiring} expiring</div>
+          <button class="expand" data-expand="${esc(card.id)}"
+            aria-expanded="${expanded}">${expanded ? "Collapse" : "Expand"}</button>
+          </div>`;
+        if (!expanded) continue;  // collapsed: compact face only
+        html += `<div class="panel">
+          <div class="fee"><span>${harvested}</span>
           <span class="muted">Fee ${fee.amount_cents ? money(fee.amount_cents) : "—"} ·
           charged ${esc(fee.last_charged || "—")}</span></div>`
           + cardRows.map((r) => benefitRow(r, false)).join("") + "</div>";
@@ -429,6 +501,9 @@ function render() {
       const [pid, bid] = box.dataset.track.split("|");
       setTracked(pid, bid, box.checked);
     });
+  document.querySelectorAll("[data-expand]").forEach((b) =>
+    b.onclick = () => setExpanded(b.dataset.expand,
+      b.getAttribute("aria-expanded") !== "true"));
 
   const ignored = all.filter((r) => !r.benefit.tracked).map((r) => r.benefit.name);
   const untrackable = all.filter((r) => r.benefit.untrackable).map((r) => r.benefit.name);

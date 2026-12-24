@@ -52,7 +52,11 @@ posted but value remains.
   never zero); the merchant fallback claims
   nothing until eligible spend reaches `spend_threshold_cents`, then
   the full credit is `pending`. Alert only if the threshold is
-  reachable in the period.
+  reachable in the period. When eligible spend cannot be computed —
+  no `connector_account_ref` mapping, an anniversary-reset benefit
+  with no anchor, or an untrackable benefit — omit
+  `eligible_spend_cents` entirely; emitting `0` would falsely claim
+  the transactions were evaluated and none qualified.
 - Ended benefits (`status: "ended"`) stay in the ledger for history
   but never enter expiring totals, the headline, or alerts.
 - Archived cards (`status: "archived"`) likewise keep history but
@@ -77,6 +81,10 @@ start date shown.
 Harvested = sum of labeled credits claimed in the current fee year
 (or calendar year if no fee date is known). Compare against the
 card's annual fee as arithmetic only — never a keep/cancel verdict.
+`harvested_cents` is optional in the ledger: absence means the total
+was not computed, never zero, and renderers must label it uncomputed
+rather than substituting `$0` (a schema-valid ledger may carry credit
+evidence with no harvested total yet).
 
 ## Totals
 

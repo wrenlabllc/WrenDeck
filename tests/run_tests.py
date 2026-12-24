@@ -552,6 +552,107 @@ def test_validator_eligible_spend_cents():
                for e in validate_ledger.validate(ledger))
 
 
+def test_eligible_spend_omitted_when_uncomputable():
+    # No connector mapping: unknown, and eligible spend absent (not 0),
+    # so persisting the result keeps "not computed" distinct.
+    ledger = copy.deepcopy(LEDGER)
+    del ledger["cards"][0]["connector_account_ref"]
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert dining["state"] == "unknown"
+    assert "eligible_spend_cents" not in dining, dining
+    # Anniversary reset without an anchor: likewise omitted.
+    ledger = copy.deepcopy(LEDGER)
+    ledger["products"][1]["benefits"][0]["reset"] = "anniversary"
+    result = compute_usage.compute(ledger, FIXTURE["transactions"], date(2026, 2, 15))
+    airline = benefit_of(result, "card-sample-9876", "airline-fee-credit")
+    assert airline["state"] == "unknown"
+    assert "eligible_spend_cents" not in airline, airline
+    # Mapped, computable benefits still report a numeric value.
+    result = compute_usage.compute(LEDGER, FIXTURE["transactions"], date(2026, 2, 15))
+    dining = benefit_of(result, "card-example-4242", "dining-credit")
+    assert isinstance(dining["eligible_spend_cents"], int)
+
+
+def test_validator_requires_benefits_array():
+    bad = copy.deepcopy(LEDGER)
+    del bad["products"][0]["benefits"]
+    # The card's progress references now-dangling benefits too; the
+    # missing-array error itself must be present.
+    errors = validate_ledger.validate(bad)
+    assert any("benefits is required" in e for e in errors), errors
+    bad["products"][0]["benefits"] = {}
+    errors = validate_ledger.validate(bad)
+    assert any("benefits is required" in e for e in errors), errors
+    # Explicit [] (no trackable benefits) stays valid.
+    ok = copy.deepcopy(LEDGER)
+    ok["products"][0]["benefits"] = []
+    ok["cards"][0]["progress"] = []
+    assert validate_ledger.validate(ok) == []
+
+
+def test_template_round5_harvested_search_wallet_stack():
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = {};
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+// Harvested absent: labeled uncomputed, never $0 (dining evidence
+// still shows a $20 credit).
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+delete data.cards[0].harvested_cents;
+loadLedger(data);
+let html = $("content").innerHTML;
+if (!html.includes("Harvested not computed") || html.includes("Harvested $0"))
+  throw new Error("absent harvested rendered as zero: " + html);
+// Checklist search shares Overview semantics: merchant, last four,
+// multiword.
+tab = "track";
+for (const q of ["Sample Bistro", "4242", "dining bistro", "example 4242"]) {
+  query = q; render();
+  if (!$("content").innerHTML.includes('data-track="example-travel|dining-credit"'))
+    throw new Error("checklist search missed for " + q + ": " + $("content").innerHTML);
+}
+query = "sample lounge"; render();  // words split across benefits: no match
+if ($("content").innerHTML.includes("data-track="))
+  throw new Error("multiword search matched across benefits");
+query = ""; tab = "overview";
+// Wallet stack: second card expires sooner, so it starts expanded
+// and the first starts collapsed (compact face, no panel).
+const two = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+const card2 = JSON.parse(JSON.stringify(two.cards[0]));
+card2.id = "card-example-9876"; card2.last_four = "9876";
+card2.progress[0].period_end = "2026-02-28";  // sooner than 2026-03-31
+two.cards.push(card2);
+expandedChoice = null;
+loadLedger(two);
+html = $("content").innerHTML;
+if (!html.includes('data-expand="card-example-4242"')
+    || !html.includes('aria-expanded="false">Expand'))
+  throw new Error("later-expiring card not collapsed: " + html);
+if (!html.includes('aria-expanded="true">Collapse'))
+  throw new Error("soonest-expiring card not expanded: " + html);
+if ((html.match(/class="panel"/g) || []).length !== 1)
+  throw new Error("expected exactly one expanded panel: " + html);
+// Expanding the collapsed card persists the choice across renders.
+setExpanded("card-example-4242", true);
+html = $("content").innerHTML;
+if ((html.match(/class="panel"/g) || []).length !== 2)
+  throw new Error("expanded choice not preserved: " + html);
+const saved = JSON.parse(store["wrendeck-expanded"]);
+if (saved["card-example-4242"] !== true)
+  throw new Error("expansion choice not persisted: " + JSON.stringify(saved));
+render();
+if (($("content").innerHTML.match(/class="panel"/g) || []).length !== 2)
+  throw new Error("expansion lost on re-render");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
+
+
 def main():
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
