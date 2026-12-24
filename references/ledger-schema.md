@@ -1,0 +1,57 @@
+# Ledger schema
+
+The ledger is one JSON file per person, conforming to
+`ledger.schema.json` (schema version 1). It is the only durable state
+WrenDeck keeps. Validate with `scripts/validate_ledger.py`.
+
+## Conventions
+
+- Money is integer cents (`*_cents`). Never floats.
+- Dates are ISO `YYYY-MM-DD`; timestamps are ISO date-times.
+- IDs are stable slugs chosen by the agent (e.g. `example-travel`,
+  `dining-credit`). They never contain account numbers.
+
+## Structure
+
+```
+person
+products[]            benefit definitions + tracked selection live here
+  identity            issuing bank, co-brand partner, loyalty program,
+                      network, aliases — each institution with source
+                      and confidence
+  benefits[]          amount, period, reset rule, eligible merchants,
+                      credit labels, spend threshold, tracked flag,
+                      untrackable flag + reason, researched_at, source,
+                      ttl_days
+cards[]               progress lives here, per individual card
+  product_id          which product's definitions apply
+  last_four           masked identifier only
+  history_start       first date transaction history covers
+  fee                 amount, last charged, next expected (per card)
+  progress[]          per benefit, current period: claimed, remaining,
+                      state, evidence transactions
+alerts_sent[]         what was alerted, so nothing repeats
+declined_cards[]      connector refs the user declined to track
+```
+
+Key rules:
+
+- **Definitions and tracked/ignored selection are product-level.**
+  A second card of the same product inherits them silently.
+- **Progress, fee schedule, and harvested totals are card-level.**
+- `progress.state` is one of `unused`, `partial`, `used`, `pending`
+  (qualifying charge seen, credit not yet posted), `unknown`
+  (period before `history_start`).
+- Ignored benefits (`tracked: false`) and untrackable benefits stay in
+  the ledger so search can label them; they are excluded from totals
+  and alerts.
+- Every definition carries `researched_at`, `source`, and `ttl_days`
+  (default 90). Expired TTL means re-research before computing.
+
+## Versioning and migration
+
+`schema_version` is an integer. Any change to `ledger.schema.json`
+must state here whether existing ledgers remain valid, and if not,
+how the agent migrates them in place (preserving tracked selections,
+alerts sent, and declined cards). Version 1 is the initial schema; no
+migrations yet.

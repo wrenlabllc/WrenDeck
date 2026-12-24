@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WrenDeck — Card Benefits</title>
+<style>
+  :root { --accent:#006D77; --ink:#14201f; --muted:#5b6b69; --bg:#f4f7f6;
+          --card:#ffffff; --line:#dde6e4; --amber:#b45309; --red:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,sans-serif;
+         background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 48px; }
+  .hero { background:var(--accent); color:#fff; border-radius:18px;
+          padding:22px; }
+  .wordmark { font-weight:700; letter-spacing:.02em; opacity:.92; }
+  .headline { font-size:2rem; font-weight:750; margin:8px 0 2px; }
+  .sub { opacity:.88; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
+  .toolbar input { flex:1 1 200px; padding:9px 12px; border:1px solid var(--line);
+                   border-radius:10px; font-size:1rem; }
+  .chip, .tab { border:1px solid var(--line); background:var(--card);
+                border-radius:999px; padding:7px 13px; cursor:pointer;
+                font-size:.9rem; }
+  .chip[aria-pressed="true"], .tab[aria-selected="true"] {
+    background:var(--accent); color:#fff; border-color:var(--accent); }
+  .tabs { display:flex; gap:8px; margin:4px 0 14px; }
+  .product { margin:20px 0 8px; display:flex; justify-content:space-between;
+             align-items:baseline; }
+  .product h2 { font-size:1.05rem; margin:0; }
+  .product .bank, .muted { color:var(--muted); font-size:.88rem; }
+  .cardface { background:linear-gradient(135deg,#006D77,#004c54); color:#fff;
+              border-radius:16px; padding:18px; margin-top:10px;
+              aspect-ratio:1.586; display:flex; flex-direction:column;
+              justify-content:space-between; max-height:230px; }
+  .cardface .num { letter-spacing:.14em; font-size:1.05rem; }
+  .panel { background:var(--card); border:1px solid var(--line);
+           border-radius:16px; padding:16px; margin-top:10px; }
+  .fee { display:flex; justify-content:space-between; gap:12px;
+         font-size:.92rem; margin-bottom:12px; }
+  .row { display:grid; grid-template-columns:1fr auto; gap:4px 12px;
+         padding:9px 0; border-top:1px solid var(--line); }
+  .capsule { grid-column:1 / -1; height:22px; border-radius:999px;
+             background:#e3edeb; position:relative; overflow:hidden; }
+  .capsule .fill { height:100%; border-radius:999px;
+    background:linear-gradient(90deg,#0a8a96,var(--accent)); }
+  .capsule .amt { position:absolute; right:10px; top:2px; color:#fff;
+                  font-size:.82rem; font-weight:650; }
+  .pill { border-radius:999px; padding:2px 9px; font-size:.78rem;
+          background:#eef3f2; color:var(--muted); white-space:nowrap; }
+  .pill.amber { background:#fef3c7; color:var(--amber); }
+  .pill.red { background:#fee2e2; color:var(--red); }
+  .greyed { opacity:.55; }
+  footer { color:var(--muted); font-size:.85rem; margin-top:28px;
+           line-height:1.55; }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <div class="wordmark">WrenDeck</div>
+    <div class="headline" id="headline">—</div>
+    <div class="sub" id="headline-sub">Loading…</div>
+  </section>
+
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search benefits, merchants, issuers, last four…"
+           aria-label="Search benefits">
+    <span id="issuer-chips"></span>
+  </div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button class="tab" data-tab="todo" aria-selected="false">To do</button>
+  </nav>
+  <div id="todo-frames" hidden>
+    <button class="chip" data-frame="week">This week</button>
+    <button class="chip" data-frame="month">This month</button>
+    <button class="chip" data-frame="quarter">This quarter</button>
+  </div>
+
+  <section id="content"></section>
+  <footer id="footer"></footer>
+</main>
+
+<script>
+"use strict";
+/* WrenDeck overview template.
+   Entry point: loadLedger(ledger) with a ledger object conforming to
+   references/ledger.schema.json. The embedded SAMPLE_LEDGER below is a
+   clearly fake placeholder so the template renders standalone; replace
+   it with the user's own ledger. No personal data belongs in this file. */
+const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
+  schema_version: 1,
+  person: { id: "sample-person", display_name: "Sample User" },
+  products: [{
+    id: "example-travel", name: "Example Travel Rewards Card",
+    identity: { issuing_bank: { name: "Example Bank" }, network: "ExampleNet",
+                aliases: ["Example Travel"] },
+    researched_at: "2026-01-05", ttl_days: 90,
+    benefits: [
+      { id: "dining-credit", name: "Dining credit", amount_cents: 5000,
+        period: "quarterly", tracked: true, eligible_merchants: ["Sample Bistro"] },
+      { id: "lounge-credit", name: "Lounge credit", amount_cents: 20000,
+        period: "annual", tracked: false, eligible_merchants: [] },
+      { id: "rideshare-cash", name: "Rideshare cash", amount_cents: 1000,
+        period: "monthly", tracked: true, untrackable: true,
+        untrackable_reason: "Paid into the rideshare account.",
+        eligible_merchants: [] }
+    ]
+  }],
+  cards: [{
+    id: "card-example-4242", product_id: "example-travel", last_four: "4242",
+    account_type: "credit", history_start: "2026-01-01",
+    fee: { amount_cents: 25000, last_charged: "2026-01-15",
+           next_expected: "2027-01-15" },
+    harvested_cents: 2000, harvested_partial: false,
+    progress: [
+      { benefit_id: "dining-credit", period_start: "2026-01-01",
+        period_end: "2026-03-31", claimed_cents: 2000,
+        remaining_cents: 3000, state: "partial" },
+      { benefit_id: "lounge-credit", period_start: "2026-01-01",
+        period_end: "2026-12-31", claimed_cents: 0,
+        remaining_cents: 20000, state: "unused" },
+      { benefit_id: "rideshare-cash", period_start: "2026-02-01",
+        period_end: "2026-02-28", claimed_cents: 0,
+        remaining_cents: 1000, state: "unknown" }
+    ]
+  }],
+  alerts_sent: [], updated_at: "2026-02-15T12:00:00Z"
+};
+
+let ledger = null, tab = "overview", frame = "month", query = "", issuer = "";
+const $ = (id) => document.getElementById(id);
+const money = (c) => "$" + (c / 100).toLocaleString(undefined,
+  { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const daysLeft = (iso) => Math.ceil((new Date(iso) - new Date()) / 86400000);
+
+function rows() {  // flattened benefit rows joined product+card+progress
+  const out = [];
+  for (const card of ledger.cards) {
+    const product = ledger.products.find((p) => p.id === card.product_id);
+    for (const prog of card.progress) {
+      const benefit = product.benefits.find((b) => b.id === prog.benefit_id);
+      out.push({ card, product, benefit, prog });
+    }
+  }
+  return out;
+}
+const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
+  && r.prog.remaining_cents > 0 && r.prog.state !== "unknown";
+function identityText(p) {
+  const i = p.identity || {};
+  return [i.issuing_bank?.name, i.co_brand_partner?.name,
+          i.loyalty_program?.name, i.network, ...(i.aliases || [])]
+    .filter(Boolean).join(" ");
+}
+function matches(r) {
+  if (issuer && !identityText(r.product).toLowerCase()
+      .includes(issuer.toLowerCase())) return false;
+  if (!query) return true;
+  const hay = [r.benefit.name, ...(r.benefit.eligible_merchants || []),
+    r.product.name, identityText(r.product), r.card.last_four]
+    .join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+}
+function pill(r) {
+  if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
+  if (!r.benefit.tracked) return '<span class="pill">ignored</span>';
+  const d = daysLeft(r.prog.period_end);
+  const cls = d <= 2 ? "pill red" : d <= 7 ? "pill amber" : "pill";
+  return `<span class="${cls}">${d} days left</span>`;
+}
+function benefitRow(r, showCard) {
+  const pct = r.benefit.amount_cents
+    ? Math.round(100 * r.prog.remaining_cents / r.benefit.amount_cents) : 0;
+  const label = showCard
+    ? `${esc(r.benefit.name)} · ${esc(r.product.name)} •••• ${esc(r.card.last_four)}`
+    : esc(r.benefit.name);
+  return `<div class="row${r.benefit.untrackable || !r.benefit.tracked ? " greyed" : ""}">
+    <div>${label}</div><div>${pill(r)}</div>
+    <div class="capsule"><div class="fill" style="width:${pct}%"></div>
+      <span class="amt">${money(r.prog.remaining_cents)} left</span></div>
+    <div class="muted">expires ${esc(r.prog.period_end)}</div>
+    <div class="muted">${money(r.prog.claimed_cents)} of ${money(r.benefit.amount_cents)} claimed</div>
+  </div>`;
+}
+function render() {
+  const all = rows();
+  const live = all.filter(isLive);
+  const byDate = {};
+  for (const r of live) byDate[r.prog.period_end] =
+    (byDate[r.prog.period_end] || 0) + r.prog.remaining_cents;
+  const soonest = Object.keys(byDate).sort()[0];
+  $("headline").textContent = soonest ? money(byDate[soonest]) : "$0";
+  $("headline-sub").textContent = soonest
+    ? `expiring by ${soonest} · tracked credits only`
+    : "nothing tracked is expiring";
+
+  const issuers = [...new Set(ledger.products
+    .map((p) => p.identity?.issuing_bank?.name).filter(Boolean))];
+  $("issuer-chips").innerHTML = issuers.map((name) =>
+    `<button class="chip" data-issuer="${esc(name)}"
+       aria-pressed="${issuer === name}">${esc(name)}</button>`).join(" ");
+  document.querySelectorAll("[data-issuer]").forEach((b) =>
+    b.onclick = () => { issuer = issuer === b.dataset.issuer ? "" : b.dataset.issuer; render(); });
+
+  let html = "";
+  if (tab === "todo") {
+    const now = new Date();
+    const end = new Date(now);
+    if (frame === "week") end.setDate(now.getDate() + (7 - now.getDay()) % 7);
+    if (frame === "month") end.setMonth(now.getMonth() + 1, 0);
+    if (frame === "quarter") end.setMonth(now.getMonth() - now.getMonth() % 3 + 3, 0);
+    const due = live.filter(matches)
+      .filter((r) => new Date(r.prog.period_end) <= end)
+      .sort((a, b) => a.prog.period_end.localeCompare(b.prog.period_end)
+        || b.prog.remaining_cents - a.prog.remaining_cents);
+    const total = due.reduce((s, r) => s + r.prog.remaining_cents, 0);
+    html = `<div class="panel"><strong>${money(total)}</strong>
+      <span class="muted">expiring by ${end.toISOString().slice(0, 10)} ·
+      rows clear automatically when a credit posts — no check-off</span>`
+      + due.map((r) => benefitRow(r, true)).join("") + "</div>";
+  } else {
+    for (const product of ledger.products) {
+      const cards = ledger.cards.filter((c) => c.product_id === product.id);
+      const productRows = all.filter((r) => r.product.id === product.id && matches(r));
+      if (!productRows.length) continue;
+      const expiring = productRows.filter(isLive)
+        .reduce((s, r) => s + r.prog.remaining_cents, 0);
+      html += `<div class="product"><h2>${esc(product.name)}
+        <span class="bank">· ${esc(product.identity?.issuing_bank?.name || "")}</span></h2>
+        <span class="muted">${money(expiring)} expiring</span></div>`;
+      for (const card of cards) {
+        const cardRows = productRows.filter((r) => r.card.id === card.id);
+        if (!cardRows.length) continue;
+        const fee = card.fee || {};
+        html += `<div class="cardface"><div>${esc(product.name)}</div>
+          <div class="num">•••• ${esc(card.last_four)}</div>
+          <div>${esc(product.identity?.issuing_bank?.name || "")}</div></div>
+          <div class="panel">
+          <div class="fee"><span>Harvested ${money(card.harvested_cents || 0)}${card.harvested_partial ? " (partial)" : ""}</span>
+          <span class="muted">Fee ${fee.amount_cents ? money(fee.amount_cents) : "—"} ·
+          charged ${esc(fee.last_charged || "—")}</span></div>`
+          + cardRows.map((r) => benefitRow(r, false)).join("") + "</div>";
+      }
+    }
+    if (!html) html = '<div class="panel">No benefits match.</div>';
+  }
+  $("content").innerHTML = html;
+
+  const ignored = all.filter((r) => !r.benefit.tracked).map((r) => r.benefit.name);
+  const untrackable = all.filter((r) => r.benefit.untrackable).map((r) => r.benefit.name);
+  const verified = ledger.products.map((p) => p.researched_at).filter(Boolean).sort()[0];
+  $("footer").textContent =
+    `Definitions verified ${verified || "—"} · Ignored: ${ignored.join(", ") || "none"}`
+    + ` · Can't track from transactions: ${untrackable.join(", ") || "none"}`;
+}
+
+function loadLedger(data) { ledger = data; render(); }
+window.loadLedger = loadLedger;
+document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll("[data-tab]").forEach((x) =>
+    x.setAttribute("aria-selected", String(x === b)));
+  $("todo-frames").hidden = tab !== "todo";
+  render();
+});
+document.querySelectorAll("[data-frame]").forEach((b) =>
+  b.onclick = () => { frame = b.dataset.frame; render(); });
+$("search").addEventListener("input", (e) => { query = e.target.value; render(); });
+loadLedger(SAMPLE_LEDGER);
+</script>
+</body>
+</html>
