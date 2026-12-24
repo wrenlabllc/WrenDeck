@@ -1,4 +1,6 @@
-# WrenDeck
+<p align="center">
+  <img src="assets/banner.svg" alt="WrenDeck — never let a card credit expire" width="100%">
+</p>
 
 **Never let a card credit expire unused.**
 
