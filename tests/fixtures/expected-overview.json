@@ -1,1 +1,81 @@
-{"as_of":"2026-02-15","benefits":{"card-example-4242/dining-credit":{"claimed_cents":2000,"remaining_cents":3000,"state":"partial"},"card-example-4242/lounge-credit":{"claimed_cents":0,"remaining_cents":20000,"state":"unused"},"card-example-4242/streaming-credit":{"claimed_cents":1500,"remaining_cents":0,"state":"used"},"card-sample-9876/airline-fee-credit":{"claimed_cents":4000,"remaining_cents":6000,"state":"pending"},"card-sample-9876/rideshare-cash":{"claimed_cents":0,"remaining_cents":1000,"state":"unknown"}},"expiring_by_date":{"2026-03-31":3000,"2026-12-31":6000},"headline":{"amount_cents":3000,"by":"2026-03-31","currency":"USD"}}
+{
+  "as_of": "2026-02-15",
+  "benefits": {
+    "card-example-4242/dining-credit": {
+      "claimed_cents": 2000,
+      "remaining_cents": 3000,
+      "state": "partial"
+    },
+    "card-example-4242/lounge-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 20000,
+      "state": "unused"
+    },
+    "card-example-4242/streaming-credit": {
+      "claimed_cents": 1500,
+      "remaining_cents": 0,
+      "state": "used"
+    },
+    "card-sample-9876/airline-fee-credit": {
+      "claimed_cents": 4000,
+      "remaining_cents": 6000,
+      "state": "pending"
+    },
+    "card-sample-9876/rideshare-cash": {
+      "claimed_cents": 0,
+      "remaining_cents": 1000,
+      "state": "unknown"
+    },
+    "card-example-4242/grocery-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 4000,
+      "state": "unused"
+    },
+    "card-example-4242/department-store-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 5000,
+      "state": "unused"
+    },
+    "card-sample-9876/hotel-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 15000,
+      "state": "unused"
+    },
+    "card-example-4243/dining-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 5000,
+      "state": "unused"
+    },
+    "card-example-4243/streaming-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 1500,
+      "state": "unused"
+    },
+    "card-example-4243/lounge-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 20000,
+      "state": "unused"
+    },
+    "card-example-4243/grocery-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 4000,
+      "state": "unused"
+    },
+    "card-example-4243/department-store-credit": {
+      "claimed_cents": 0,
+      "remaining_cents": 5000,
+      "state": "unused"
+    }
+  },
+  "expiring_by_date": {
+    "2026-02-28": 1500,
+    "2026-03-31": 16000,
+    "2026-06-30": 15000,
+    "2026-12-31": 6000
+  },
+  "headline": {
+    "amount_cents": 1500,
+    "by": "2026-02-28",
+    "currency": "USD"
+  }
+}

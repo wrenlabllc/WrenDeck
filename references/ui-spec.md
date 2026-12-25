@@ -8,7 +8,13 @@ each platform renders the same content natively.
 ## Layout
 
 - **Hero headline:** total tracked value expiring soonest, with the
-  date ("$X expiring by Mar 31"), plus the WrenDeck wordmark.
+  date ("$X expiring by Mar 31"), plus the WrenDeck lockup: flat
+  plump-wren-on-two-cards mark beside the two-tone "WrenDeck"
+  wordmark, with a faint wren watermark in the hero. A Refresh
+  control appears only when the host provides
+  `window.WrenDeckRequestRefresh()` (the host recomputes from the
+  finance connector and reloads the ledger); the template itself
+  never fetches transactions or sends data anywhere.
   Amounts are formatted in each benefit's own currency; when several
   currencies expire, headline/product/To-do totals list each currency
   separately (e.g. "$30 + €50") and never sum across currencies or
@@ -146,6 +152,14 @@ each platform renders the same content natively.
   its `effective_end` is history, not available value: excluded
   from the headline, aggregates, To do, and alerts, retained in
   Overview greyed and labeled "ended" with its end date.
+- **Retiring (sunsetting) benefits** — a tracked benefit with a
+  future `effective_end` is still live value (counted normally,
+  final period bounded by `effective_end`) but is labeled with an
+  amber "retiring · last usable <date>" pill in Overview, To do,
+  search results, and What I track, so the retirement is visible
+  before the final period expires. The label never replaces the
+  remaining amount or expiry; once `effective_end` passes it
+  becomes the greyed "ended" history label above.
 - **Not-yet-available benefits** — a benefit whose
   `effective_start` is still in the future is not usable value
   yet: excluded from the headline, aggregates, To do, and
@@ -158,6 +172,16 @@ each platform renders the same content natively.
 - **No-benefit cards** — a detected card whose product has no benefit
   definitions still renders, greyed, labeled "no trackable
   benefits", so it is distinguishable from an undetected account.
+
+## Sample data
+
+The embedded fake sample ledger (mirrored in
+`assets/sample-ledger.json`) exercises the design end to end:
+multiple products/issuers with co-brand aliases, two cards of one
+product, a no-benefit product, tracked/ignored/untrackable/
+spend-threshold/retiring/ended benefits, and a partial-history
+card. It is obviously fake (Example Bank, 4242-style last fours,
+example.com sources) and is the data PR screenshots render from.
 
 ## Honesty footer
 
