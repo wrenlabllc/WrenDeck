@@ -69,9 +69,14 @@ each platform renders the same content natively.
   tracked selection), replaces the default card-face illustration
   on all of the product's card faces — including faces of a
   product with no trackable benefits — and can be removed to
-  restore the default, durably: a removal must survive reloading
-  a ledger that still carries the old `image_ref` (see the
-  removal sentinel in `ledger-schema.md`). The
+  restore the default. Removal is durable only through the host
+  hook: `window.WrenDeckPersistImage(product_id, null)` writes
+  the removal back to `ledger.json`, so the reloaded projection
+  no longer carries the old `image_ref`. Without a host hook a
+  removal is a local preview only (see Host data contract): the
+  ledger wins, so reloading a ledger that still carries the old
+  `image_ref` brings the image back — the localStorage removal
+  marker never deletes a ledger image. The
   expiring-amount strip and face text stay readable over the
   image via a scrim. The image is user-supplied and local-only:
   it is never sent to a server, and a remote image URL is never

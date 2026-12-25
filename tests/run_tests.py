@@ -905,16 +905,21 @@ if (!html.includes('has-image" style="background-image:'
       + '<span class="scrim"></span>')
     || !html.includes("no trackable benefits"))
   throw new Error("no-benefit face image markup wrong: " + html);
-// Removal without a host hook persists a null sentinel, so
-// reloading a ledger that still carries the image stays removed.
+// Removal without a host hook is a local preview only: it
+// persists a null marker, but the ledger wins, so reloading a
+// ledger that still carries the old image_ref brings it back.
+// Durable removal needs the host hook writing null to the ledger.
 setProductImage("example-travel", null);
 if (JSON.parse(store["wrendeck-product-images"])["example-travel"] !== null)
-  throw new Error("removal sentinel not persisted: "
+  throw new Error("removal marker not persisted: "
     + store["wrendeck-product-images"]);
 const reloaded = JSON.parse(JSON.stringify(noBenefits));
+// setProductImage mutated the in-memory copy; a ledger reload
+// that still carries the old image_ref is the case under test.
+reloaded.products[0].image_ref = "data:image/png;base64,iVBORw0KGgo=";
 loadLedger(reloaded);
-if ($("content").innerHTML.includes("has-image"))
-  throw new Error("removed image reappeared on reload");
+if (!$("content").innerHTML.includes("has-image"))
+  throw new Error("ledger image did not win over removal marker");
 // Unsupported uploads (BMP/AVIF pass an image/* picker but neither
 // render nor validate) are rejected before anything changes or
 // persists: previous image kept, feedback shown, picker restricted.

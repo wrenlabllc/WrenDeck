@@ -190,9 +190,10 @@
    {product_id: image_ref_or_null} map in localStorage
    ("wrendeck-product-images"), re-applied on load only when no
    host hook exists — same stale-fallback rule as the selection.
-   A null value is an explicit removal sentinel: it deletes any
-   image_ref in the loaded ledger, so removal survives reloading
-   that ledger instead of the image reappearing. */
+   A null value is a local removal marker only: it never deletes
+   an image_ref in the loaded ledger (ledger wins), so without a
+   host hook writing the removal back to the ledger, reloading a
+   ledger that still carries the old image_ref brings it back. */
 const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
   "alerts_sent": [],
   "cards": [
@@ -938,7 +939,7 @@ function persistProductImage(productId, ref) {
   let map = {};
   try { map = JSON.parse(localStorage.getItem(IMAGE_KEY) || "{}"); }
   catch { map = {}; }
-  map[productId] = ref || null;  // null = explicit removal sentinel
+  map[productId] = ref || null;  // null = local removal marker (ledger wins)
   try { localStorage.setItem(IMAGE_KEY, JSON.stringify(map)); }
   catch { /* storage unavailable: image lives in memory only */ }
 }
