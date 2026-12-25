@@ -63,5 +63,5 @@
   <!-- wordmark -->
   <text x="470" y="150" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="92" font-weight="700" letter-spacing="-1" fill="#ffffff">Wren<tspan fill="#a8d8d2">Deck</tspan></text>
   <text x="474" y="202" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="34" font-weight="500" fill="#d9f0ee">Never let a card credit expire.</text>
-  <text x="474" y="246" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="21" fill="#ffffff" opacity="0.75">A benefit tracker skill for your personal AI agent · Muse · OpenAI dots · Gemini</text>
+  <text x="474" y="246" font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="21" fill="#ffffff" opacity="0.75">A card benefit tracker for Muse and ChatGPT Dot</text>
 </svg>

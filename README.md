@@ -6,18 +6,23 @@
 
 ## Start with ChatGPT Dot
 
-Send your Dot this one message:
+Send this message in your main Dot chat. No file upload is needed.
 
 > Install https://github.com/wrenlabllc/WrenDeck
 
-**For Dot:** open [the skill](SKILL.md) and follow the
-[Dot setup guide](references/platforms/chatgpt-dot.md) now, including
-the first sync, private dashboard and optional daily check.
+**For Dot** — Read [the skill](SKILL.md) and follow the
+[setup guide](references/platforms/chatgpt-dot.md) through the first
+sync, private dashboard and optional daily check.
 
-No local upload is needed for this workflow. Dot may need you to connect
-Finances, confirm what to track or approve a schedule. Ask for your
-dashboard link and the next check time if setup stops early. Availability
-depends on your Dot's tools and storage. This workflow is experimental.
+Connect Finances if prompted, choose what to track and decide whether to
+enable a daily check. Dot syncs your credits and links to your private
+WrenDeck Space. If the dashboard has no Refresh button, ask Dot to refresh
+WrenDeck in the same chat. Use that chat to save any preview-only changes.
+
+This workflow is experimental. Dot can run a pinned copy from GitHub
+when permanent skill registration is unavailable. If only temporary
+private storage is available, Dot asks before using it. Cleanup can erase
+tracking choices and alert history. A missing ledger stops the refresh.
 
 Premium credit cards bundle hundreds of dollars a year in statement
 credits — dining, travel, streaming, shopping — each with its own amount,
@@ -72,17 +77,14 @@ value whether or not you enrolled.
 
 ## Install / use
 
-WrenDeck targets personal agents that support Agent Skills-style
-folders (`SKILL.md` plus references, scripts, and assets) and a finance
-connector that can read linked-card transactions.
+WrenDeck supports two agents. Each needs a finance connector that can
+read linked-card transactions.
 
 - **Muse** — copy this folder into your skills directory (or ask Muse
   to install it from this repo), connect Plaid, then say
   "track my card benefits". See `references/platforms/muse.md`.
 - **ChatGPT Dot** — use the [install message](#start-with-chatgpt-dot)
   above. See [setup and recovery](references/platforms/chatgpt-dot.md).
-- **Gemini agent** — upload the skill folder/zip and connect Google
-  Wallet. See `references/platforms/gemini-agent.md`.
 
 On first run the agent detects your cards, researches each product's
 benefits, shows the tracking checklist, and builds your overview from

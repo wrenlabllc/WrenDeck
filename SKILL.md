@@ -12,7 +12,8 @@ request naming this repository on Dot) as setup of the whole tracker.
 Follow [Dot setup](references/platforms/chatgpt-dot.md) through verification.
 Resume an existing setup without losing choices. A checkout alone does
 not establish active skill registration, transaction access or a daily job.
-For other platforms follow the corresponding adapter below.
+For Muse, follow the [Muse adapter](references/platforms/muse.md).
+WrenDeck currently supports ChatGPT Dot and Muse.
 
 Watch the user's card credits so none expire unused. Pitch, if needed:
 "Connect your cards. I'll research what they owe you, watch what you've

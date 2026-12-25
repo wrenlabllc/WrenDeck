@@ -193,17 +193,21 @@ def test_validator_requires_progress_array():
     assert any("progress is required" in e for e in errors), errors
 
 
+def test_supported_platforms_match_install_docs():
+    adapters = {path.stem for path in (ROOT / "references/platforms").glob("*.md")}
+    assert adapters == {"chatgpt-dot", "muse"}
+    for filename in ("SKILL.md", "README.md"):
+        text = (ROOT / filename).read_text(encoding="utf-8")
+        assert set(re.findall(r"references/platforms/([\w-]+)\.md", text)) == adapters
+
+
 def test_platform_adapters_never_fall_back_to_external_ledger_storage():
     # Forbidden data path: no adapter may instruct uploading the ledger
     # to Drive/email/a server; agent-local or report unavailable.
-    for name in ("gemini-agent", "chatgpt-dot", "muse"):
-        text = (ROOT / "references" / "platforms" / f"{name}.md").read_text(
-            encoding="utf-8")
-        assert "agent-local" in text, name
-        assert "private\n  Drive" not in text and "Drive file" not in text, name
-    gemini = (ROOT / "references" / "platforms" / "gemini-agent.md").read_text(
-        encoding="utf-8")
-    assert "durable tracking is unavailable" in gemini
+    for adapter in (ROOT / "references/platforms").glob("*.md"):
+        text = adapter.read_text(encoding="utf-8")
+        assert "agent-local" in text, adapter.name
+        assert "private\n  Drive" not in text and "Drive file" not in text, adapter.name
 
 
 def test_unknown_progress_null_period_dates_persist():
