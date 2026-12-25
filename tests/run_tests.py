@@ -1240,6 +1240,13 @@ def test_sync_replay_recovery_and_stale_runs():
         assert json.loads(path.read_text())["updated_at"] == snapshot["captured_at"]
 
 
+def test_sync_does_not_recreate_missing_ledger():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        run_sync(path, sync_snapshot(), success=False)
+        assert not path.exists()
+
+
 def test_sync_invalid_snapshot_preserves_ledger():
     with tempfile.TemporaryDirectory() as directory:
         path = pathlib.Path(directory) / "ledger.json"

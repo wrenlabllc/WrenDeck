@@ -49,3 +49,22 @@ Passing local tests alone doesn't verify the ChatGPT surfaces.
   replacing a good snapshot with zeros.
 - At test end, identify any test-owned schedules, notes, Space and files.
   Agree on cleanup with the owner. Leave unrelated state and Finances alone.
+
+## Same-chat scheduling on Dot
+
+Use a disposable installation with fabricated data only.
+
+1. With only private task scratch available, verify the retention warning.
+   Declining temporary tracking must leave the ledger and job absent.
+   On acceptance, record the original chat, computer, ledger path, pinned
+   commit and Page. Keep these identifiers out of public reports.
+2. Verify the saved schedule has `thread_mode: "existing_chat"` and its
+   `thread_id` is the installing chat's ID. Test an unavailable or
+   mismatched binding. No new job should remain active in that case.
+3. Let a scheduled check run after removing only the disposable checkout.
+   Confirm the original chat restores the pinned commit, updates the
+   existing ledger and refreshes the same Page. Check a fresh task can
+   read the change if permitted. Never depend on that task for writes.
+4. Simulate a missing or read-only ledger and an unverifiable checkout
+   separately. Each must stop the refresh without replacing the ledger,
+   overwriting the dashboard or sending a benefit alert.

@@ -49,12 +49,13 @@ how to render the overview). Detail lives in `references/`:
 
 ## Ledger
 
-Keep state in one `ledger.json` in agent-local storage only
-(location per platform adapter; never a cloud drive, email, or any
-server — if a platform has no durable agent-local store, report
-durable tracking unavailable instead of falling back),
-conforming to `references/ledger.schema.json`. Money is integer cents;
-dates are ISO dates. Dedupe the same card seen through two connector
+Keep state in one agent-local `ledger.json` conforming to
+`references/ledger.schema.json`. Never store it on a cloud drive, in
+email or on a server. If durable local storage is unavailable, report
+that limitation and stop unless the user accepts the
+[temporary local option on Dot](references/platforms/chatgpt-dot.md#check-and-resume).
+Money is integer cents. Dates are ISO dates.
+Dedupe the same card seen through two connector
 logins by issuer + last four + account type, silently. Different last
 four = different account; track both, never merge.
 
