@@ -103,6 +103,21 @@ def overview(ledger):
     return {"products": products, "cards": cards}
 
 
+def merge_progress(card, benefits):
+    """Keep retired credits when the connector rolls past their evidence."""
+    previous = {p["benefit_id"]: p for p in card["progress"]}
+    for row in benefits:
+        saved = previous.get(row["benefit_id"])
+        if (saved and row["status"] == "ended" and row["period_start"]
+                and card.get("connector_account_ref") and not row["untrackable"]
+                and row["period_start"] < card["history_start"]
+                and saved["period_start"] == row["period_start"]
+                and saved["period_end"] == row["period_end"]
+                and saved["claimed_cents"] >= row["claimed_cents"]):
+            row = saved
+        yield pick(row, PROGRESS + ("evidence",))
+
+
 def prepare(ledger, snapshot):
     if validate(ledger):
         raise ValueError("invalid ledger")
@@ -116,10 +131,7 @@ def prepare(ledger, snapshot):
     computed = {card["card_id"]: card for card in result["cards"]}
     for card in ledger["cards"]:
         if card.get("status") != "archived":
-            card["progress"] = [
-                pick(row, PROGRESS + ("evidence",))
-                for row in computed[card["id"]]["benefits"]
-            ]
+            card["progress"] = list(merge_progress(card, computed[card["id"]]["benefits"]))
     ledger["updated_at"] = snapshot["captured_at"]
     if validate(ledger):
         raise ValueError("invalid result")

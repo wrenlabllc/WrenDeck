@@ -31,8 +31,19 @@ snapshots, mismatched account sets, bad dates, noninteger cents and
 malformed records before replacing the ledger. Merge by stable card ID,
 keeping only schema-supported progress fields and preserving archived
 history, selections, alerts and declines. Set `updated_at` to the capture
-timestamp. An identical replay at that timestamp is a no-op; conflicting
-results at the same instant fail. Use a fresh capture after ledger edits.
+timestamp.
+
+When a connector's history starts after the beginning of an ended
+benefit's final period, keep the saved progress and evidence for that
+same card, benefit and exact period. A shorter window cannot disprove
+an earlier credit. If a partial window proves a higher claimed floor,
+keep that new observation as unknown. Full coverage replaces the
+saved record, including corrections. Never carry history into a different
+period or into active totals, alerts or tasks. Active benefits with
+incomplete coverage remain unknown.
+
+An identical replay at that timestamp is a no-op. Conflicting results
+at the same instant fail. Use a fresh capture after ledger edits.
 Serialize writers and replace the ledger atomically with owner-only access.
 
 On success stdout contains JSON with `as_of`, `expiring_by_currency_and_date`

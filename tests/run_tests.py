@@ -1287,6 +1287,68 @@ def test_sync_short_history_stays_unknown():
         assert result["expiring_by_currency_and_date"]["USD"]["2026-03-31"] == 9000
 
 
+def test_sync_preserves_retired_credit_as_history_rolls_forward():
+    def store_credit(data):
+        return next(p for p in data["cards"][0]["progress"]
+                    if p["benefit_id"] == "department-store-credit")
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        path.write_text(json.dumps(LEDGER))
+        snapshot = sync_snapshot()
+        snapshot["transactions"].append({
+            "account_ref": "sample-acct-1", "amount_cents": -5000,
+            "date": "2026-01-09", "description": "EXAMPLE STORE CREDIT",
+            "status": "posted"})
+        run_sync(path, snapshot)
+        saved = store_credit(json.loads(path.read_text()))
+        assert saved["state"] == "used" and saved["claimed_cents"] == 5000
+        assert len(saved["evidence"]) == 1
+
+        snapshot["transactions"].pop()
+        snapshot["accounts"][0]["history_start"] = "2026-02-01"
+        snapshot["captured_at"] = "2026-02-15T15:00:00Z"
+        result = run_sync(path, snapshot)
+        assert store_credit(json.loads(path.read_text())) == saved
+        shown = store_credit(result["overview"])
+        assert shown["claimed_cents"] == 5000 and "evidence" not in shown
+        assert "2026-01-31" not in result["expiring_by_currency_and_date"]["USD"]
+        assert result["overview"]["cards"][0]["progress"][0]["state"] == "unknown"
+        assert run_sync(path, snapshot) == result
+
+        # A complete window can correct a previously recorded credit.
+        snapshot["accounts"][0]["history_start"] = "2026-01-01"
+        snapshot["captured_at"] = "2026-02-15T16:00:00Z"
+        run_sync(path, snapshot)
+        corrected = store_credit(json.loads(path.read_text()))
+        assert corrected["state"] == "unused" and corrected["evidence"] == []
+
+
+def test_sync_retired_credit_requires_same_period_and_respects_new_evidence():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        ledger = copy.deepcopy(LEDGER)
+        store = next(p for p in ledger["cards"][0]["progress"]
+                     if p["benefit_id"] == "department-store-credit")
+        store.update(period_start="2025-07-01", period_end="2025-12-31",
+                     claimed_cents=5000, remaining_cents=0, state="used")
+        path.write_text(json.dumps(ledger))
+        snapshot = sync_snapshot()
+        snapshot["accounts"][0]["history_start"] = "2026-01-15"
+        for amount in (0, 1000):
+            if amount:
+                snapshot["captured_at"] = "2026-02-15T15:00:00Z"
+                snapshot["transactions"].append({
+                    "account_ref": "sample-acct-1", "amount_cents": -amount,
+                    "date": "2026-01-20", "description": "EXAMPLE STORE CREDIT",
+                    "status": "posted"})
+            run_sync(path, snapshot)
+            saved = next(p for p in json.loads(path.read_text())["cards"][0]["progress"]
+                         if p["benefit_id"] == "department-store-credit")
+            assert saved["period_start"] == "2026-01-01"
+            assert saved["state"] == "unknown" and saved["claimed_cents"] == amount
+
+
 def main():
     tests = [(name, fn) for name, fn in sorted(globals().items())
              if name.startswith("test_") and callable(fn)]
