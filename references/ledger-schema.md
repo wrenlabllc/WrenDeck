@@ -97,13 +97,12 @@ Key rules:
   `window.WrenDeckPersistImage(product_id, image_ref)` (`null`
   on removal) when provided, otherwise keeps a
   `{product_id: image_ref_or_null}` map in localStorage
-  (`wrendeck-product-images`) and re-applies it on load, where a
-  `null` value is an explicit removal sentinel that deletes any
-  `image_ref` present in the loaded ledger (so removal is
-  durable across reloads of that ledger, not just absence of an
-  override); the localStorage fallback is read only when no host
-  hook exists, so a stale fallback never overrides the
-  host-persisted image.
+  (`wrendeck-product-images`) as a local preview. On load the
+  fallback fills only products whose loaded ledger carries no
+  `image_ref`; a `null` removal marker never deletes a ledger
+  image. The localStorage fallback is read only when no host hook
+  exists, and the ledger wins any conflict, so a stale fallback
+  never overrides the host-persisted image.
 - Ignored benefits (`tracked: false`) and untrackable benefits stay in
   the ledger so search can label them; they are excluded from totals
   and alerts.

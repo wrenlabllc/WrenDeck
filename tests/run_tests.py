@@ -438,11 +438,12 @@ if (saved["example-travel"]["dining-credit"] !== false
     || "rideshare-cash" in (saved["sample-airlines"] || {})
     || JSON.stringify(saved).includes("4242"))
   throw new Error("persisted selection wrong: " + JSON.stringify(saved));
-// Stored selection re-applies on a fresh load.
+// Ledger wins: stored false must not override a fresh ledger's
+// tracked=true on reload (stale fallback, no host hook).
 const fresh = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
 loadLedger(fresh);
-if (fresh.products[0].benefits[0].tracked !== false)
-  throw new Error("stored selection not re-applied");
+if (fresh.products[0].benefits[0].tracked !== true)
+  throw new Error("stale stored selection overrode ledger");
 // Host hook receives the selection map instead of localStorage.
 let hooked = null;
 window.WrenDeckPersist = (sel) => { hooked = sel; };
@@ -1396,6 +1397,58 @@ def test_muse_one_prompt_install_docs():
                    "missing", "agent-local"):
         assert needle in muse, needle
     assert (ROOT / "tests/muse-acceptance.md").exists()
+
+
+def test_template_stale_fallback_never_overrides_ledger():
+    # No host hooks: stale localStorage must not flip ledger
+    # selection (true->false or false->true), replace a ledger
+    # image, or delete it via the removal marker. The fallback
+    # only fills values the ledger lacks.
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = {
+  "wrendeck-selection": JSON.stringify({ "example-travel":
+    { "dining-credit": false, "lounge-credit": true } }),
+  "wrendeck-product-images": JSON.stringify({
+    "example-travel": null,
+    "sample-airlines": "data:image/png;base64,iVBORw0KGgo=" }),
+};
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].image_ref = "host-images/example-travel";
+loadLedger(data);
+const dining = data.products[0].benefits
+  .find((b) => b.id === "dining-credit");
+const lounge = data.products[0].benefits
+  .find((b) => b.id === "lounge-credit");
+if (dining.tracked !== true || lounge.tracked !== false)
+  throw new Error("stale selection overrode ledger: "
+    + dining.tracked + "/" + lounge.tracked);
+if (data.products[0].image_ref !== "host-images/example-travel")
+  throw new Error("removal marker deleted ledger image");
+// Reloading a fresh ledger copy resolves the same way.
+const fresh = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+fresh.products[0].image_ref = "host-images/example-travel";
+loadLedger(fresh);
+if (fresh.products[0].benefits[0].tracked !== true
+    || fresh.products[0].image_ref !== "host-images/example-travel")
+  throw new Error("fresh reload did not resolve to ledger");
+// Fallback still fills what the ledger lacks: no image_ref on
+// sample-airlines above, and a benefit without boolean tracked.
+if (!data.products.find((p) => p.id === "sample-airlines").image_ref)
+  throw new Error("fallback did not fill missing image");
+const missing = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+delete missing.products[0].benefits[0].tracked;
+loadLedger(missing);
+if (missing.products[0].benefits[0].tracked !== false)
+  throw new Error("fallback did not fill missing tracked");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
 
 
 def main():

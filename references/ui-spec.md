@@ -142,7 +142,11 @@ Hosts embedding the template must, before it starts:
   removal `null` → product `image_ref`; refresh → re-sync and reload
   the projection), serialized with other ledger writes. The ledger is
   the source of truth: browser/localStorage state is a fallback read
-  only when no host hook exists, and on conflict the ledger wins and
+  only when no host hook exists, and even then it only fills values
+  the loaded ledger lacks — a stored selection applies only where a
+  benefit carries no boolean `tracked`, a stored image only where a
+  product carries no `image_ref`, and a stored image-removal marker
+  never deletes a ledger image. On any conflict the ledger wins and
   the overview reloads from it. Unwired changes are labeled local
   previews, never promised as saved.
 
@@ -161,10 +165,12 @@ Hosts embedding the template must, before it starts:
   selection map `{product_id: {benefit_id: tracked}}` — never the
   ledger, which is financial data: the host receives it via
   `window.WrenDeckPersist(selection)` when provided, otherwise the
-  template keeps the map in localStorage (`wrendeck-selection`) and
-  re-applies it on load. The localStorage fallback is read only when
-  no host hook exists — a stale fallback must never override the
-  host-persisted selection already in the loaded ledger.
+  template keeps the map in localStorage (`wrendeck-selection`) as a
+  local preview. The localStorage fallback is read only when no host
+  hook exists, and on load it fills only benefits whose loaded
+  ledger value lacks a boolean `tracked` — a stale fallback must
+  never override the selection already in the loaded ledger, so
+  reloading the ledger always resolves a conflict in its favor.
 - **Search** — across benefit name, merchant/keyword, product, issuer,
   last four; ignored and untrackable results labeled with remaining
   amount and expiry where applicable. One shared predicate for every

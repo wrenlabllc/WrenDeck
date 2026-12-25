@@ -963,15 +963,18 @@ function setProductImage(productId, ref) {
   return true;
 }
 function applyStoredImages() {
+  // Ledger wins, as with selection: without a host hook the
+  // fallback fills only products the ledger left without an
+  // image_ref; a stored image or removal marker never overrides
+  // or deletes a ledger image.
   if (typeof window.WrenDeckPersistImage === "function") return;
   let map = null;
   try { map = JSON.parse(localStorage.getItem(IMAGE_KEY) || "null"); }
   catch { map = null; }
   if (!map) return;
-  for (const p of ledger.products) {
-    if (typeof map[p.id] === "string") p.image_ref = map[p.id];
-    else if (map[p.id] === null) delete p.image_ref;  // removal sentinel
-  }
+  for (const p of ledger.products)
+    if (!p.image_ref && typeof map[p.id] === "string")
+      p.image_ref = map[p.id];
 }
 function render() {
   const all = rows();
@@ -1159,8 +1162,10 @@ function persistSelection() {
   catch { /* storage unavailable: selection lives in memory only */ }
 }
 function applyStoredSelection() {
-  // Host owns persistence: the ledger it loaded already carries the
-  // selection; a stale localStorage fallback must not override it.
+  // Ledger wins: the fallback is read only without a host hook, and
+  // even then it fills only benefits the ledger left without a
+  // boolean tracked value — a stale localStorage selection must
+  // never override the authoritative ledger selection.
   if (typeof window.WrenDeckPersist === "function") return;
   let map = null;
   try { map = JSON.parse(localStorage.getItem(SELECTION_KEY) || "null"); }
@@ -1168,7 +1173,8 @@ function applyStoredSelection() {
   if (!map) return;
   for (const p of ledger.products)
     for (const b of p.benefits)
-      if (!b.untrackable && typeof map[p.id]?.[b.id] === "boolean")
+      if (!b.untrackable && typeof b.tracked !== "boolean"
+          && typeof map[p.id]?.[b.id] === "boolean")
         b.tracked = map[p.id][b.id];
 }
 function setTracked(productId, benefitId, tracked) {
