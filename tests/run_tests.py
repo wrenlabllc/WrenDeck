@@ -438,11 +438,12 @@ if (saved["example-travel"]["dining-credit"] !== false
     || "rideshare-cash" in (saved["sample-airlines"] || {})
     || JSON.stringify(saved).includes("4242"))
   throw new Error("persisted selection wrong: " + JSON.stringify(saved));
-// Stored selection re-applies on a fresh load.
+// Ledger wins: stored false must not override a fresh ledger's
+// tracked=true on reload (stale fallback, no host hook).
 const fresh = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
 loadLedger(fresh);
-if (fresh.products[0].benefits[0].tracked !== false)
-  throw new Error("stored selection not re-applied");
+if (fresh.products[0].benefits[0].tracked !== true)
+  throw new Error("stale stored selection overrode ledger");
 // Host hook receives the selection map instead of localStorage.
 let hooked = null;
 window.WrenDeckPersist = (sel) => { hooked = sel; };
@@ -904,16 +905,21 @@ if (!html.includes('has-image" style="background-image:'
       + '<span class="scrim"></span>')
     || !html.includes("no trackable benefits"))
   throw new Error("no-benefit face image markup wrong: " + html);
-// Removal without a host hook persists a null sentinel, so
-// reloading a ledger that still carries the image stays removed.
+// Removal without a host hook is a local preview only: it
+// persists a null marker, but the ledger wins, so reloading a
+// ledger that still carries the old image_ref brings it back.
+// Durable removal needs the host hook writing null to the ledger.
 setProductImage("example-travel", null);
 if (JSON.parse(store["wrendeck-product-images"])["example-travel"] !== null)
-  throw new Error("removal sentinel not persisted: "
+  throw new Error("removal marker not persisted: "
     + store["wrendeck-product-images"]);
 const reloaded = JSON.parse(JSON.stringify(noBenefits));
+// setProductImage mutated the in-memory copy; a ledger reload
+// that still carries the old image_ref is the case under test.
+reloaded.products[0].image_ref = "data:image/png;base64,iVBORw0KGgo=";
 loadLedger(reloaded);
-if ($("content").innerHTML.includes("has-image"))
-  throw new Error("removed image reappeared on reload");
+if (!$("content").innerHTML.includes("has-image"))
+  throw new Error("ledger image did not win over removal marker");
 // Unsupported uploads (BMP/AVIF pass an image/* picker but neither
 // render nor validate) are rejected before anything changes or
 // persists: previous image kept, feedback shown, picker restricted.
@@ -1201,9 +1207,12 @@ def test_sync_first_run_and_private_overview():
                 assert EXPECTED["benefits"][key].items() <= row.items()
         public = json.dumps(result["overview"])
         for key in ("connector_account_ref", "sample-acct-", "evidence", "description",
-                    "image_ref", "credit_labels", "source", "person", "alerts_sent",
+                    "credit_labels", "source", "person", "alerts_sent",
                     "declined_cards", "EXAMPLE DINING CREDIT"):
             assert key not in public, key
+        # Local product image survives into the projection (Muse card
+        # images); it is the only image data allowed through.
+        assert result["overview"]["products"][0]["image_ref"] == "local-fake-image"
         out = run_template_js('todayOverride = "2026-02-15"; loadLedger(' + public + ');'
                               'console.log($("headline").textContent === money(1500));')
         if out is not None:
@@ -1347,6 +1356,104 @@ def test_sync_retired_credit_requires_same_period_and_respects_new_evidence():
                          if p["benefit_id"] == "department-store-credit")
             assert saved["period_start"] == "2026-01-01"
             assert saved["state"] == "unknown" and saved["claimed_cents"] == amount
+
+
+
+def test_sync_resume_preserves_choices_alerts_and_image():
+    # Re-running install/refresh against an existing ledger (resume)
+    # must not reset selections, alerts, declines, or saved images.
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        ledger = copy.deepcopy(LEDGER)
+        ledger["products"][0]["image_ref"] = "host-images/example-travel"
+        ledger["products"][0]["benefits"][0]["tracked"] = False
+        ledger["declined_cards"] = ["fake-declined"]
+        ledger["alerts_sent"] = [{"id": "fake-alert", "card_id": "card-example-4242",
+                                  "benefit_id": "dining-credit", "kind": "expiry_7d",
+                                  "period_end": "2025-12-31",
+                                  "sent_at": "2025-12-24T12:00:00Z"}]
+        path.write_text(json.dumps(ledger))
+        result = run_sync(path, sync_snapshot())
+        stored = json.loads(path.read_text())
+        assert stored["products"][0]["image_ref"] == "host-images/example-travel"
+        assert stored["products"][0]["benefits"][0]["tracked"] is False
+        assert stored["declined_cards"] == ["fake-declined"]
+        assert stored["alerts_sent"] == ledger["alerts_sent"]
+        assert result["overview"]["products"][0]["image_ref"] == \
+            "host-images/example-travel"
+        # Ignored benefit stays out of the expiring totals on resume.
+        assert result["expiring_by_currency_and_date"] == {"USD": {
+            "2026-02-28": 1500, "2026-03-31": 8000,
+            "2026-06-30": 15000, "2026-12-31": 6000}}
+
+
+def test_muse_one_prompt_install_docs():
+    # Both agents get the same one-prompt install; the Muse guide
+    # covers resume, sync, projection-only overview, and scheduling.
+    skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    muse = (ROOT / "references/platforms/muse.md").read_text(encoding="utf-8")
+    for text in (skill, readme, muse):
+        assert "Install https://github.com/wrenlabllc/WrenDeck" in text
+    assert "track my card benefits" not in readme
+    for needle in ("custom-skills/wrendeck", "scripts/sync.py",
+                   "WrenDeckPersistImage", "WrenDeckRequestRefresh",
+                   "complete_through", "needs_reauth", "9 AM",
+                   "missing", "agent-local"):
+        assert needle in muse, needle
+    assert (ROOT / "tests/muse-acceptance.md").exists()
+
+
+def test_template_stale_fallback_never_overrides_ledger():
+    # No host hooks: stale localStorage must not flip ledger
+    # selection (true->false or false->true), replace a ledger
+    # image, or delete it via the removal marker. The fallback
+    # only fills values the ledger lacks.
+    out = run_template_js("""
+todayOverride = "2026-02-15";
+const store = {
+  "wrendeck-selection": JSON.stringify({ "example-travel":
+    { "dining-credit": false, "lounge-credit": true } }),
+  "wrendeck-product-images": JSON.stringify({
+    "example-travel": null,
+    "sample-airlines": "data:image/png;base64,iVBORw0KGgo=" }),
+};
+globalThis.localStorage = {
+  getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; },
+};
+const data = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+data.products[0].image_ref = "host-images/example-travel";
+loadLedger(data);
+const dining = data.products[0].benefits
+  .find((b) => b.id === "dining-credit");
+const lounge = data.products[0].benefits
+  .find((b) => b.id === "lounge-credit");
+if (dining.tracked !== true || lounge.tracked !== false)
+  throw new Error("stale selection overrode ledger: "
+    + dining.tracked + "/" + lounge.tracked);
+if (data.products[0].image_ref !== "host-images/example-travel")
+  throw new Error("removal marker deleted ledger image");
+// Reloading a fresh ledger copy resolves the same way.
+const fresh = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+fresh.products[0].image_ref = "host-images/example-travel";
+loadLedger(fresh);
+if (fresh.products[0].benefits[0].tracked !== true
+    || fresh.products[0].image_ref !== "host-images/example-travel")
+  throw new Error("fresh reload did not resolve to ledger");
+// Fallback still fills what the ledger lacks: no image_ref on
+// sample-airlines above, and a benefit without boolean tracked.
+if (!data.products.find((p) => p.id === "sample-airlines").image_ref)
+  throw new Error("fallback did not fill missing image");
+const missing = JSON.parse(JSON.stringify(SAMPLE_LEDGER));
+delete missing.products[0].benefits[0].tracked;
+loadLedger(missing);
+if (missing.products[0].benefits[0].tracked !== false)
+  throw new Error("fallback did not fill missing tracked");
+console.log("ok");
+""")
+    if out is not None:
+        assert out.strip() == "ok"
 
 
 def main():

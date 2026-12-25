@@ -5,15 +5,29 @@ description: Track credit-card statement credits so none expire unused. Research
 
 # WrenDeck — Card Benefit Tracker
 
-## Install on ChatGPT Dot
+## Install (one prompt, either agent)
 
 Treat `Install https://github.com/wrenlabllc/WrenDeck` (or an equivalent
-request naming this repository on Dot) as setup of the whole tracker.
-Follow [Dot setup](references/platforms/chatgpt-dot.md) through verification.
-Resume an existing setup without losing choices. A checkout alone does
-not establish active skill registration, transaction access or a daily job.
-For Muse, follow the [Muse adapter](references/platforms/muse.md).
-WrenDeck currently supports ChatGPT Dot and Muse.
+request naming this repository) as setup of the whole tracker — on
+ChatGPT Dot **and** on Muse. That one prompt is all the user sends;
+the agent does the rest: fetch and pin the repo, install/register the
+skill, connect the finance connector, research benefits, confirm
+tracking choices, create the ledger, build the private overview, and
+offer the daily check. Follow your platform's guide through
+verification: [Dot setup](references/platforms/chatgpt-dot.md) or
+[Muse setup](references/platforms/muse.md). WrenDeck currently
+supports ChatGPT Dot and Muse.
+
+Resume an existing setup without losing choices: check for an existing
+ledger, overview, and daily job first, reuse them, and never create
+duplicates or reset selections, alert history, or declined cards to
+work around a missing permission. If a previously initialized ledger
+is missing, stop and report the loss instead of starting over. A
+checkout alone does not establish active skill registration,
+transaction access, or a daily job — verify each and report what is
+actually in place. A bare install request does not opt the user into
+alerts; the daily check needs its own confirmation (combined with the
+tracking checklist where possible).
 
 Watch the user's card credits so none expire unused. Pitch, if needed:
 "Connect your cards. I'll research what they owe you, watch what you've
@@ -105,9 +119,16 @@ together, each with its own remaining amounts.
 
 ## Usage computation
 
-Follow `references/matching-rules.md`; use `scripts/compute_usage.py`
-where the platform can run scripts, otherwise apply the same rules
-directly. In short:
+Follow `references/matching-rules.md`. On both supported platforms,
+apply each refresh through `scripts/sync.py` per
+`references/offline-sync.md`: the host supplies one complete normalized
+snapshot, sync validates coverage, merges progress atomically into the
+ledger (preserving selections, alerts, declines, and retired-credit
+history), and returns the filtered `overview` projection the overview
+binds — never the full ledger. `scripts/compute_usage.py` is the
+matching engine sync calls; do not merge its output into the ledger by
+hand. Where scripts cannot run, apply the same rules directly and say
+so. In short:
 
 - Primary signal: issuer-labeled statement credits in transactions.
   Match credit labels to benefit definitions; sum per benefit per
