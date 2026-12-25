@@ -157,9 +157,13 @@ each platform renders the same content natively.
   final period bounded by `effective_end`) but is labeled with an
   amber "retiring · last usable <date>" pill in Overview, To do,
   search results, and What I track, so the retirement is visible
-  before the final period expires. The label never replaces the
-  remaining amount or expiry; once `effective_end` passes it
-  becomes the greyed "ended" history label above.
+  before the final period expires. The label is an additional
+  badge alongside the existing state indicator — it never
+  replaces or suppresses the ignored, starts-<date> (future
+  `effective_start`), expired, credit-pending, used, unknown, or
+  days-left pill, nor the remaining amount or expiry; once
+  `effective_end` passes it becomes the greyed "ended" history
+  label above.
 - **Not-yet-available benefits** — a benefit whose
   `effective_start` is still in the future is not usable value
   yet: excluded from the headline, aggregates, To do, and

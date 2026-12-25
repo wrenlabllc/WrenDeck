@@ -744,11 +744,18 @@ function matches(r) {
   return queryMatches(benefitHay(r.product, r.benefit, [r.card.last_four]));
 }
 function pill(r) {
+  /* Retiring is an additional badge, never a replacement: the
+     state pill below (ignored / starts / expired / pending /
+     used / unknown / days left) must still render alongside it. */
+  const retiring = isRetiring(r.benefit)
+    ? `<span class="pill amber">retiring · last usable ${esc(r.benefit.effective_end)}</span> `
+    : "";
+  return retiring + statePill(r);
+}
+function statePill(r) {
   if (r.card.status === "archived") return '<span class="pill">archived</span>';
   if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
   if (isEnded(r.benefit)) return '<span class="pill">ended</span>';
-  if (isRetiring(r.benefit))
-    return `<span class="pill amber">retiring · last usable ${esc(r.benefit.effective_end)}</span>`;
   if (isNotYet(r.benefit))
     return `<span class="pill">starts ${esc(r.benefit.effective_start)}</span>`;
   if (isExpired(r)) return '<span class="pill">expired</span>';

@@ -1089,6 +1089,19 @@ if (!isRetiring(grocery.benefit) || !isLive(grocery))
 if (!benefitRow(grocery, false)
     .includes("retiring \u00b7 last usable 2026-06-30"))
   throw new Error("retiring pill missing: " + benefitRow(grocery, false));
+/* Retiring badge is additional: ignored and not-yet-available
+   state pills must still render alongside it. */
+const ignored = JSON.parse(JSON.stringify(grocery));
+ignored.benefit.tracked = false;
+const ignoredPill = pill(ignored);
+if (!ignoredPill.includes("retiring") || !ignoredPill.includes("ignored"))
+  throw new Error("retiring+ignored pills: " + ignoredPill);
+const future = JSON.parse(JSON.stringify(grocery));
+future.benefit.effective_start = "2026-03-01";
+const futurePill = pill(future);
+if (!futurePill.includes("retiring")
+    || !futurePill.includes("starts 2026-03-01"))
+  throw new Error("retiring+future-start pills: " + futurePill);
 tab = "track"; render();
 if (!$("content").innerHTML
     .includes("retiring \u00b7 last usable 2026-06-30"))
