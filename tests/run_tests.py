@@ -11,6 +11,8 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from datetime import date
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -191,17 +193,21 @@ def test_validator_requires_progress_array():
     assert any("progress is required" in e for e in errors), errors
 
 
+def test_supported_platforms_match_install_docs():
+    adapters = {path.stem for path in (ROOT / "references/platforms").glob("*.md")}
+    assert adapters == {"chatgpt-dot", "muse"}
+    for filename in ("SKILL.md", "README.md"):
+        text = (ROOT / filename).read_text(encoding="utf-8")
+        assert set(re.findall(r"references/platforms/([\w-]+)\.md", text)) == adapters
+
+
 def test_platform_adapters_never_fall_back_to_external_ledger_storage():
     # Forbidden data path: no adapter may instruct uploading the ledger
     # to Drive/email/a server; agent-local or report unavailable.
-    for name in ("gemini-agent", "chatgpt-dot", "muse"):
-        text = (ROOT / "references" / "platforms" / f"{name}.md").read_text(
-            encoding="utf-8")
-        assert "agent-local" in text, name
-        assert "private\n  Drive" not in text and "Drive file" not in text, name
-    gemini = (ROOT / "references" / "platforms" / "gemini-agent.md").read_text(
-        encoding="utf-8")
-    assert "durable tracking is unavailable" in gemini
+    for adapter in (ROOT / "references/platforms").glob("*.md"):
+        text = adapter.read_text(encoding="utf-8")
+        assert "agent-local" in text, adapter.name
+        assert "private\n  Drive" not in text and "Drive file" not in text, adapter.name
 
 
 def test_unknown_progress_null_period_dates_persist():
@@ -1143,6 +1149,204 @@ console.log("ok");
     assert any(not p["benefits"] for p in LEDGER["products"])
     assert sum(c["product_id"] == "example-travel"
                for c in LEDGER["cards"]) == 2
+
+
+def sync_snapshot():
+    snapshot = copy.deepcopy(FIXTURE)
+    snapshot["captured_at"] = "2026-02-15T14:00:00+00:00"
+    # The matching fixture includes transactions for only two of four
+    # cards. Explicitly attest complete empty windows for the others.
+    for card in LEDGER["cards"][2:]:
+        snapshot["accounts"].append({
+            "ref": card["connector_account_ref"], "last_four": card["last_four"],
+            "account_type": "credit", "history_start": card["history_start"],
+        })
+    for account in snapshot["accounts"]:
+        account["complete_through"] = EXPECTED["as_of"]
+    return snapshot
+
+
+def run_sync(path, snapshot, success=True):
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/sync.py"), "--ledger", str(path)],
+        input=json.dumps(snapshot), text=True, capture_output=True, timeout=10)
+    if success:
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+    assert proc.returncode == 1 and not proc.stdout
+    assert "Traceback" not in proc.stderr and "SAMPLE BISTRO" not in proc.stderr
+
+
+def test_sync_first_run_and_private_overview():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        ledger = copy.deepcopy(LEDGER)
+        ledger["products"][0]["image_ref"] = "local-fake-image"
+        for card in ledger["cards"]:
+            card["progress"] = []
+        path.write_text(json.dumps(ledger))
+        result = run_sync(path, sync_snapshot())
+        stored = json.loads(path.read_text())
+        assert validate_ledger.validate(stored) == []
+        assert path.stat().st_mode & 0o077 == 0
+        assert result["as_of"] == EXPECTED["as_of"]
+        assert result["expiring_by_currency_and_date"] == {"USD": EXPECTED["expiring_by_date"]}
+        assert stored["cards"][0]["progress"][0]["evidence"]
+        schema = json.loads((ROOT / "references/ledger.schema.json").read_text())
+        allowed = schema["$defs"]["progress"]["properties"]
+        for card in stored["cards"]:
+            for row in card["progress"]:
+                assert row.keys() <= allowed.keys()
+                key = f"{card['id']}/{row['benefit_id']}"
+                assert EXPECTED["benefits"][key].items() <= row.items()
+        public = json.dumps(result["overview"])
+        for key in ("connector_account_ref", "sample-acct-", "evidence", "description",
+                    "image_ref", "credit_labels", "source", "person", "alerts_sent",
+                    "declined_cards", "EXAMPLE DINING CREDIT"):
+            assert key not in public, key
+        out = run_template_js('todayOverride = "2026-02-15"; loadLedger(' + public + ');'
+                              'console.log($("headline").textContent === money(1500));')
+        if out is not None:
+            assert out.strip() == "true"
+
+
+def test_sync_replay_recovery_and_stale_runs():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        ledger = copy.deepcopy(LEDGER)
+        ledger["declined_cards"] = ["fake-declined"]
+        ledger["alerts_sent"] = [{"id": "fake-alert", "card_id": "card-example-4242",
+                                  "benefit_id": "dining-credit", "kind": "expiry_7d",
+                                  "period_end": "2025-12-31", "sent_at": "2025-12-24T12:00:00Z"}]
+        ledger["products"][0]["benefits"][0]["tracked"] = False
+        ledger["cards"][1]["status"] = "archived"
+        path.write_text(json.dumps(ledger))
+        snapshot = sync_snapshot()
+        snapshot["accounts"].pop(1)
+        snapshot["transactions"] = [t for t in snapshot["transactions"]
+                                    if t["account_ref"] != "sample-acct-2"]
+        result = run_sync(path, snapshot)
+        before = path.read_bytes()
+        saved = json.loads(before)
+        for key in ("alerts_sent", "declined_cards", "products"):
+            assert saved[key] == ledger[key]
+        assert saved["cards"][1] == ledger["cards"][1]
+        # Simulate losing the first response after commit.
+        assert run_sync(path, snapshot) == result
+        assert path.read_bytes() == before
+        snapshot["transactions"] = []
+        run_sync(path, snapshot, success=False)
+        snapshot["captured_at"] = "2026-02-15T15:00:00+02:00"
+        run_sync(path, snapshot, success=False)
+        assert path.read_bytes() == before
+        snapshot["captured_at"] = "2026-02-15T15:00:00Z"
+        run_sync(path, snapshot)
+        assert json.loads(path.read_text())["updated_at"] == snapshot["captured_at"]
+
+
+def test_sync_does_not_recreate_missing_ledger():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        run_sync(path, sync_snapshot(), success=False)
+        assert not path.exists()
+
+
+def test_sync_invalid_snapshot_preserves_ledger():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        original = json.dumps(LEDGER)
+        path.write_text(original)
+        for change in (
+            lambda data: data["accounts"].pop(),
+            lambda data: data["accounts"].append(data["accounts"][0]),
+            lambda data: data["accounts"][0].update(last_four="0000"),
+            lambda data: data["accounts"][0].update(complete_through="2026-02-14"),
+            lambda data: data["transactions"][0].update(amount_cents=True),
+            lambda data: data["transactions"][0].update(status="missing"),
+            lambda data: data["transactions"][0].update(account_ref="missing"),
+            lambda data: data.update(captured_at="2026-02-15T15:00:00"),
+        ):
+            snapshot = sync_snapshot()
+            change(snapshot)
+            run_sync(path, snapshot, success=False)
+            assert path.read_text() == original
+        path.write_text("{}")
+        run_sync(path, sync_snapshot(), success=False)
+        assert path.read_text() == "{}"
+
+
+def test_sync_short_history_stays_unknown():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        path.write_text(json.dumps(LEDGER))
+        snapshot = sync_snapshot()
+        snapshot["accounts"][0]["history_start"] = "2026-02-01"
+        result = run_sync(path, snapshot)
+        dining = result["overview"]["cards"][0]["progress"][0]
+        assert dining["state"] == "unknown" and dining["claimed_cents"] == 2000
+        assert result["expiring_by_currency_and_date"]["USD"]["2026-03-31"] == 9000
+
+
+def test_sync_preserves_retired_credit_as_history_rolls_forward():
+    def store_credit(data):
+        return next(p for p in data["cards"][0]["progress"]
+                    if p["benefit_id"] == "department-store-credit")
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        path.write_text(json.dumps(LEDGER))
+        snapshot = sync_snapshot()
+        snapshot["transactions"].append({
+            "account_ref": "sample-acct-1", "amount_cents": -5000,
+            "date": "2026-01-09", "description": "EXAMPLE STORE CREDIT",
+            "status": "posted"})
+        run_sync(path, snapshot)
+        saved = store_credit(json.loads(path.read_text()))
+        assert saved["state"] == "used" and saved["claimed_cents"] == 5000
+        assert len(saved["evidence"]) == 1
+
+        snapshot["transactions"].pop()
+        snapshot["accounts"][0]["history_start"] = "2026-02-01"
+        snapshot["captured_at"] = "2026-02-15T15:00:00Z"
+        result = run_sync(path, snapshot)
+        assert store_credit(json.loads(path.read_text())) == saved
+        shown = store_credit(result["overview"])
+        assert shown["claimed_cents"] == 5000 and "evidence" not in shown
+        assert "2026-01-31" not in result["expiring_by_currency_and_date"]["USD"]
+        assert result["overview"]["cards"][0]["progress"][0]["state"] == "unknown"
+        assert run_sync(path, snapshot) == result
+
+        # A complete window can correct a previously recorded credit.
+        snapshot["accounts"][0]["history_start"] = "2026-01-01"
+        snapshot["captured_at"] = "2026-02-15T16:00:00Z"
+        run_sync(path, snapshot)
+        corrected = store_credit(json.loads(path.read_text()))
+        assert corrected["state"] == "unused" and corrected["evidence"] == []
+
+
+def test_sync_retired_credit_requires_same_period_and_respects_new_evidence():
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        ledger = copy.deepcopy(LEDGER)
+        store = next(p for p in ledger["cards"][0]["progress"]
+                     if p["benefit_id"] == "department-store-credit")
+        store.update(period_start="2025-07-01", period_end="2025-12-31",
+                     claimed_cents=5000, remaining_cents=0, state="used")
+        path.write_text(json.dumps(ledger))
+        snapshot = sync_snapshot()
+        snapshot["accounts"][0]["history_start"] = "2026-01-15"
+        for amount in (0, 1000):
+            if amount:
+                snapshot["captured_at"] = "2026-02-15T15:00:00Z"
+                snapshot["transactions"].append({
+                    "account_ref": "sample-acct-1", "amount_cents": -amount,
+                    "date": "2026-01-20", "description": "EXAMPLE STORE CREDIT",
+                    "status": "posted"})
+            run_sync(path, snapshot)
+            saved = next(p for p in json.loads(path.read_text())["cards"][0]["progress"]
+                         if p["benefit_id"] == "department-store-credit")
+            assert saved["period_start"] == "2026-01-01"
+            assert saved["state"] == "unknown" and saved["claimed_cents"] == amount
 
 
 def main():
