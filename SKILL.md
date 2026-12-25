@@ -1,9 +1,18 @@
 ---
 name: wrendeck
-description: Track credit-card statement credits so none expire unused. Researches each card product's current benefits live (cached with a TTL), computes usage from finance-connector transactions only, presents an overview sorted by expiry with annual-fee offset, and alerts quietly before value expires. Use when the user asks to track card benefits/credits, add a card to benefit tracking, ignore or un-ignore a benefit, or asks what credits they have left.
+description: Track credit-card statement credits so none expire unused. Researches each card product's current benefits live (cached with a TTL), computes usage from finance-connector transactions only, presents an overview sorted by expiry with annual-fee offset, and alerts quietly before value expires. Use when the user asks to install or set up WrenDeck, track card benefits/credits, add a card to benefit tracking, ignore or un-ignore a benefit, or asks what credits they have left.
 ---
 
 # WrenDeck — Card Benefit Tracker
+
+## Install on ChatGPT Dot
+
+Treat `Install https://github.com/wrenlabllc/WrenDeck` (or an equivalent
+request naming this repository on Dot) as setup of the whole tracker.
+Follow [Dot setup](references/platforms/chatgpt-dot.md) through verification.
+Resume an existing setup without losing choices. A checkout alone does
+not establish active skill registration, transaction access or a daily job.
+For other platforms follow the corresponding adapter below.
 
 Watch the user's card credits so none expire unused. Pitch, if needed:
 "Connect your cards. I'll research what they owe you, watch what you've

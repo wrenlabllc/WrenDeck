@@ -1,0 +1,44 @@
+# Offline sync
+
+Dot or another local host supplies a validated ledger and one complete
+snapshot. The command runs offline on a POSIX computer with Python 3.
+It never connects accounts, researches terms, creates Pages or sends alerts.
+
+## Input
+
+Run `python3 scripts/sync.py --ledger PATH` with a single JSON object on
+stdin. Use the [normalized transaction contract](transaction-contract.md)
+with the following additional coverage information:
+
+- `captured_at` is an ISO timestamp with the user's local UTC offset,
+  recorded after the read. Its local date is the calculation date.
+- `accounts` includes exactly one matching credit account per active card
+  with a connector mapping (ref and last four). Exclude archived, declined
+  and unrelated accounts. For each, supply `history_start` and an explicit
+  `complete_through` date equal to the capture date. Declare this only
+  after verifying continuous coverage and fetching all pages. An empty
+  list of transactions is valid only with that evidence. A more recent
+  history start makes earlier periods unknown. Unmapped cards stay unknown.
+- `transactions` contains the full observed window for those accounts,
+  including both posted and pending records. Never pass just a delta.
+  The host must verify coverage; the command cannot detect omitted rows
+  inside a window declared complete.
+
+## Commit and output
+
+Validate the local ledger before and after calculation. Reject stale
+snapshots, mismatched account sets, bad dates, noninteger cents and
+malformed records before replacing the ledger. Merge by stable card ID,
+keeping only schema-supported progress fields and preserving archived
+history, selections, alerts and declines. Set `updated_at` to the capture
+timestamp. An identical replay at that timestamp is a no-op; conflicting
+results at the same instant fail. Use a fresh capture after ledger edits.
+Serialize writers and replace the ledger atomically with owner-only access.
+
+On success stdout contains JSON with `as_of`, `expiring_by_currency_and_date`
+and `overview` (the products and cards required by the template). This
+private display projection excludes owner, connector IDs, credit labels,
+sources, transaction evidence, images, alerts and declines. Treat it as
+sensitive. Pass only `overview` to the template. On error the command
+returns nonzero; ignore any partial output. A lost response after commit
+can be recovered by replaying the identical snapshot.

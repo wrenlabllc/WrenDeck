@@ -4,6 +4,21 @@
 
 **Never let a card credit expire unused.**
 
+## Start with ChatGPT Dot
+
+Send your Dot this one message:
+
+> Install https://github.com/wrenlabllc/WrenDeck
+
+**For Dot:** open [the skill](SKILL.md) and follow the
+[Dot setup guide](references/platforms/chatgpt-dot.md) now, including
+the first sync, private dashboard and optional daily check.
+
+No local upload is needed for this workflow. Dot may need you to connect
+Finances, confirm what to track or approve a schedule. Ask for your
+dashboard link and the next check time if setup stops early. Availability
+depends on your Dot's tools and storage. This workflow is experimental.
+
 Premium credit cards bundle hundreds of dollars a year in statement
 credits — dining, travel, streaming, shopping — each with its own amount,
 period, and expiry. Most people lose some of it simply because nothing
@@ -64,8 +79,8 @@ connector that can read linked-card transactions.
 - **Muse** — copy this folder into your skills directory (or ask Muse
   to install it from this repo), connect Plaid, then say
   "track my card benefits". See `references/platforms/muse.md`.
-- **ChatGPT (dot)** — add this folder as a skill for your dot and
-  connect Finances. See `references/platforms/chatgpt-dot.md`.
+- **ChatGPT Dot** — use the [install message](#start-with-chatgpt-dot)
+  above. See [setup and recovery](references/platforms/chatgpt-dot.md).
 - **Gemini agent** — upload the skill folder/zip and connect Google
   Wallet. See `references/platforms/gemini-agent.md`.
 
@@ -83,6 +98,7 @@ benefits, shows the tracking checklist, and builds your overview from
 | `assets/overview-template.html` | Standalone overview frontend template |
 | `assets/sample-ledger.json` | Clearly fake sample ledger |
 | `scripts/compute_usage.py` | Deterministic usage computation (stdlib only) |
+| `scripts/sync.py` | Apply a verified transaction snapshot to the local ledger and prepare the overview |
 | `scripts/validate_ledger.py` | Ledger validation (stdlib only) |
 | `tests/` | Fixtures and tests with fake data |
 
