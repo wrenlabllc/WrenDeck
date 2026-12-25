@@ -1102,6 +1102,16 @@ const futurePill = pill(future);
 if (!futurePill.includes("retiring")
     || !futurePill.includes("starts 2026-03-01"))
   throw new Error("retiring+future-start pills: " + futurePill);
+/* Fully used retiring benefit: compact completed row still shows
+   the retiring badge beside the used pill. */
+const used = JSON.parse(JSON.stringify(grocery));
+used.prog.state = "used";
+used.prog.remaining_cents = 0;
+used.prog.claimed_cents = used.benefit.amount_cents;
+const usedRow = benefitRow(used, false);
+if (!usedRow.includes("retiring \\u00b7 last usable 2026-06-30")
+    || !usedRow.includes(">used<"))
+  throw new Error("retiring+used row: " + usedRow);
 tab = "track"; render();
 if (!$("content").innerHTML
     .includes("retiring \u00b7 last usable 2026-06-30"))

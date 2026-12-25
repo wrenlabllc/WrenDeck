@@ -161,7 +161,9 @@ each platform renders the same content natively.
   badge alongside the existing state indicator — it never
   replaces or suppresses the ignored, starts-<date> (future
   `effective_start`), expired, credit-pending, used, unknown, or
-  days-left pill, nor the remaining amount or expiry; once
+  days-left pill, nor the remaining amount or expiry; the compact
+  fully-used row likewise shows the retiring badge beside its
+  "used" pill; once
   `effective_end` passes it becomes the greyed "ended" history
   label above.
 - **Not-yet-available benefits** — a benefit whose

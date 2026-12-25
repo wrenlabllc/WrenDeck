@@ -743,14 +743,16 @@ function matches(r) {
   if (!matchesIssuer(r.product)) return false;
   return queryMatches(benefitHay(r.product, r.benefit, [r.card.last_four]));
 }
+function retiringBadge(b) {
+  return isRetiring(b)
+    ? `<span class="pill amber">retiring · last usable ${esc(b.effective_end)}</span> `
+    : "";
+}
 function pill(r) {
   /* Retiring is an additional badge, never a replacement: the
      state pill below (ignored / starts / expired / pending /
      used / unknown / days left) must still render alongside it. */
-  const retiring = isRetiring(r.benefit)
-    ? `<span class="pill amber">retiring · last usable ${esc(r.benefit.effective_end)}</span> `
-    : "";
-  return retiring + statePill(r);
+  return retiringBadge(r.benefit) + statePill(r);
 }
 function statePill(r) {
   if (r.card.status === "archived") return '<span class="pill">archived</span>';
@@ -816,7 +818,7 @@ function benefitRow(r, showCard) {
       isExpired(r) ? "expired" : ""].filter(Boolean);
     return `<div class="completed-row${greyed ? " greyed" : ""}">
       <div>${label} <span class="muted">· fully used — ${money(r.prog.claimed_cents, cur)} of ${money(r.benefit.amount_cents, cur)} claimed${notes.length ? " · " + notes.join(" · ") : ""}</span></div>
-      <div><span class="pill">used</span></div></div>`;
+      <div>${retiringBadge(r.benefit)}<span class="pill">used</span></div></div>`;
   }
   // Pending and unknown figures are estimates, never proven claims:
   // label them as such instead of rendering ordinary claimed/left.
