@@ -77,7 +77,7 @@ def overview(ledger):
     """Select only template fields, including nested objects."""
     products, cards = [], []
     for product in ledger["products"]:
-        item = pick(product, ("id", "name", "researched_at"))
+        item = pick(product, ("id", "name", "researched_at", "image_ref"))
         identity = product["identity"]
         item["identity"] = pick(identity, ("aliases", "network"))
         for field in ("issuing_bank", "co_brand_partner", "loyalty_program"):

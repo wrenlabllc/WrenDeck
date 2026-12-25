@@ -4,25 +4,35 @@
 
 **Never let a card credit expire unused.**
 
-## Start with ChatGPT Dot
+## Start (one prompt, either agent)
 
-Send this message in your main Dot chat. No file upload is needed.
+Send this one message to your agent — ChatGPT Dot or Muse. No file
+upload is needed; that prompt is all you send.
 
 > Install https://github.com/wrenlabllc/WrenDeck
 
+Your agent does the rest: it fetches and pins this repo, installs the
+skill, connects your cards through its finance connector (Finances on
+Dot, Plaid on Muse), researches each product's benefits, asks you to
+confirm what to track and whether to enable a daily check, then builds
+your private WrenDeck overview and links to it. Sending the same
+prompt again resumes the existing setup without losing choices — it
+never creates a duplicate ledger, dashboard, or daily check, and a
+missing ledger stops the refresh instead of starting over.
+
 **For Dot** — Read [the skill](SKILL.md) and follow the
 [setup guide](references/platforms/chatgpt-dot.md) through the first
-sync, private dashboard and optional daily check.
+sync, private dashboard and optional daily check. If the dashboard has
+no Refresh button, ask Dot to refresh WrenDeck in the same chat. Use
+that chat to save any preview-only changes. This workflow is
+experimental. Dot can run a pinned copy from GitHub when permanent
+skill registration is unavailable. If only temporary private storage
+is available, Dot asks before using it. Cleanup can erase tracking
+choices and alert history.
 
-Connect Finances if prompted, choose what to track and decide whether to
-enable a daily check. Dot syncs your credits and links to your private
-WrenDeck Space. If the dashboard has no Refresh button, ask Dot to refresh
-WrenDeck in the same chat. Use that chat to save any preview-only changes.
-
-This workflow is experimental. Dot can run a pinned copy from GitHub
-when permanent skill registration is unavailable. If only temporary
-private storage is available, Dot asks before using it. Cleanup can erase
-tracking choices and alert history. A missing ledger stops the refresh.
+**For Muse** — Read [the skill](SKILL.md) and follow the
+[setup guide](references/platforms/muse.md) through the first sync,
+private overview Space and optional daily check.
 
 Premium credit cards bundle hundreds of dollars a year in statement
 credits — dining, travel, streaming, shopping — each with its own amount,
@@ -80,11 +90,10 @@ value whether or not you enrolled.
 WrenDeck supports two agents. Each needs a finance connector that can
 read linked-card transactions.
 
-- **Muse** — copy this folder into your skills directory (or ask Muse
-  to install it from this repo), connect Plaid, then say
-  "track my card benefits". See `references/platforms/muse.md`.
-- **ChatGPT Dot** — use the [install message](#start-with-chatgpt-dot)
-  above. See [setup and recovery](references/platforms/chatgpt-dot.md).
+- **Muse** — use the [install message](#start-one-prompt-either-agent)
+  above. See [setup and recovery](references/platforms/muse.md).
+- **ChatGPT Dot** — use the same install message. See
+  [setup and recovery](references/platforms/chatgpt-dot.md).
 
 On first run the agent detects your cards, researches each product's
 benefits, shows the tracking checklist, and builds your overview from

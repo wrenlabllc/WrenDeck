@@ -118,6 +118,34 @@ each platform renders the same content natively.
   history is labeled partial. Absent `harvested_cents` means not
   computed: render "Harvested not computed", never "Harvested $0".
 
+## Host data contract
+
+The overview binds **only** the filtered `overview` projection returned
+by `scripts/sync.py` (see `offline-sync.md`) — never the full ledger.
+Connector account references, transaction evidence, credit labels,
+definition sources, alerts, and declines must not reach the rendered
+page or its stored data. The projection includes each product's local
+`image_ref` when present so saved card images survive refresh.
+
+Hosts embedding the template must, before it starts:
+
+- Replace the embedded fake sample ledger and its initial sample call
+  with the user's projection; sample data must never display as if
+  real.
+- Serialize inline JSON safely (escape `<` as `\u003c`) and run the
+  template in an isolated script scope so its globals cannot collide
+  with the host viewer's.
+- Wire `window.WrenDeckPersist(selection)`,
+  `window.WrenDeckPersistImage(product_id, image_ref)`, and
+  `window.WrenDeckRequestRefresh()` to host actions that write back to
+  `ledger.json` (selection map → product `tracked` flags; image ref or
+  removal `null` → product `image_ref`; refresh → re-sync and reload
+  the projection), serialized with other ledger writes. The ledger is
+  the source of truth: browser/localStorage state is a fallback read
+  only when no host hook exists, and on conflict the ledger wins and
+  the overview reloads from it. Unwired changes are labeled local
+  previews, never promised as saved.
+
 ## Tabs and tools
 
 - **Overview** — as above.

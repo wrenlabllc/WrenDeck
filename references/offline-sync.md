@@ -1,6 +1,6 @@
 # Offline sync
 
-Dot or another local host supplies a validated ledger and one complete
+A local host (ChatGPT Dot or Muse) supplies a validated ledger and one complete
 snapshot. The command runs offline on a POSIX computer with Python 3.
 It never connects accounts, researches terms, creates Pages or sends alerts.
 
@@ -49,7 +49,13 @@ Serialize writers and replace the ledger atomically with owner-only access.
 On success stdout contains JSON with `as_of`, `expiring_by_currency_and_date`
 and `overview` (the products and cards required by the template). This
 private display projection excludes owner, connector IDs, credit labels,
-sources, transaction evidence, images, alerts and declines. Treat it as
-sensitive. Pass only `overview` to the template. On error the command
+sources, transaction evidence, alerts and declines. It does include each
+product's local `image_ref` when present (a complete inline
+`data:image/…;base64,…` URI or a host-local identifier token, per
+`ledger-schema.md`) so a user-saved card image survives refresh on hosts
+that support it; the ref is local-only, is never fetched over the
+network, and a host that cannot resolve it renders the default card
+face. Treat the projection as sensitive. Pass only `overview` to the
+template — never the full ledger. On error the command
 returns nonzero; ignore any partial output. A lost response after commit
 can be recovered by replaying the identical snapshot.

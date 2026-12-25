@@ -1201,9 +1201,12 @@ def test_sync_first_run_and_private_overview():
                 assert EXPECTED["benefits"][key].items() <= row.items()
         public = json.dumps(result["overview"])
         for key in ("connector_account_ref", "sample-acct-", "evidence", "description",
-                    "image_ref", "credit_labels", "source", "person", "alerts_sent",
+                    "credit_labels", "source", "person", "alerts_sent",
                     "declined_cards", "EXAMPLE DINING CREDIT"):
             assert key not in public, key
+        # Local product image survives into the projection (Muse card
+        # images); it is the only image data allowed through.
+        assert result["overview"]["products"][0]["image_ref"] == "local-fake-image"
         out = run_template_js('todayOverride = "2026-02-15"; loadLedger(' + public + ');'
                               'console.log($("headline").textContent === money(1500));')
         if out is not None:
@@ -1347,6 +1350,52 @@ def test_sync_retired_credit_requires_same_period_and_respects_new_evidence():
                          if p["benefit_id"] == "department-store-credit")
             assert saved["period_start"] == "2026-01-01"
             assert saved["state"] == "unknown" and saved["claimed_cents"] == amount
+
+
+
+def test_sync_resume_preserves_choices_alerts_and_image():
+    # Re-running install/refresh against an existing ledger (resume)
+    # must not reset selections, alerts, declines, or saved images.
+    with tempfile.TemporaryDirectory() as directory:
+        path = pathlib.Path(directory) / "ledger.json"
+        ledger = copy.deepcopy(LEDGER)
+        ledger["products"][0]["image_ref"] = "host-images/example-travel"
+        ledger["products"][0]["benefits"][0]["tracked"] = False
+        ledger["declined_cards"] = ["fake-declined"]
+        ledger["alerts_sent"] = [{"id": "fake-alert", "card_id": "card-example-4242",
+                                  "benefit_id": "dining-credit", "kind": "expiry_7d",
+                                  "period_end": "2025-12-31",
+                                  "sent_at": "2025-12-24T12:00:00Z"}]
+        path.write_text(json.dumps(ledger))
+        result = run_sync(path, sync_snapshot())
+        stored = json.loads(path.read_text())
+        assert stored["products"][0]["image_ref"] == "host-images/example-travel"
+        assert stored["products"][0]["benefits"][0]["tracked"] is False
+        assert stored["declined_cards"] == ["fake-declined"]
+        assert stored["alerts_sent"] == ledger["alerts_sent"]
+        assert result["overview"]["products"][0]["image_ref"] == \
+            "host-images/example-travel"
+        # Ignored benefit stays out of the expiring totals on resume.
+        assert result["expiring_by_currency_and_date"] == {"USD": {
+            "2026-02-28": 1500, "2026-03-31": 8000,
+            "2026-06-30": 15000, "2026-12-31": 6000}}
+
+
+def test_muse_one_prompt_install_docs():
+    # Both agents get the same one-prompt install; the Muse guide
+    # covers resume, sync, projection-only overview, and scheduling.
+    skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    muse = (ROOT / "references/platforms/muse.md").read_text(encoding="utf-8")
+    for text in (skill, readme, muse):
+        assert "Install https://github.com/wrenlabllc/WrenDeck" in text
+    assert "track my card benefits" not in readme
+    for needle in ("custom-skills/wrendeck", "scripts/sync.py",
+                   "WrenDeckPersistImage", "WrenDeckRequestRefresh",
+                   "complete_through", "needs_reauth", "9 AM",
+                   "missing", "agent-local"):
+        assert needle in muse, needle
+    assert (ROOT / "tests/muse-acceptance.md").exists()
 
 
 def main():

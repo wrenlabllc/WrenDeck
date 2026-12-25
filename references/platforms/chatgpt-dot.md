@@ -121,7 +121,10 @@ in embedded viewers to prevent global name collisions.
 - Bind only the command's `overview` object to `loadLedger`. Replace the
   embedded sample and initial sample call before displaying anything.
   Use safe JSON serialization (escape `<` as `\u003c` in inline script
-  data). Never embed the ledger, evidence, account references or images.
+  data). Never embed the ledger, evidence, or account references. The
+  projection's local `image_ref` may be embedded as supplied (inline
+  data URI or host-local token); never fetch a remote image URL, and
+  render the default face if the ref cannot be resolved locally.
   If private interactive rendering is unavailable, show a private chat
   summary and disclose the limitation.
 - If supported, wire `WrenDeckRequestRefresh` to the refresh procedure
