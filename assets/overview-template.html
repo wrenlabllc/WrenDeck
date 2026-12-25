@@ -11,9 +11,21 @@
   body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,sans-serif;
          background:var(--bg); color:var(--ink); }
   main { max-width:760px; margin:0 auto; padding:20px 16px 48px; }
-  .hero { background:var(--accent); color:#fff; border-radius:18px;
-          padding:22px; }
-  .wordmark { font-weight:700; letter-spacing:.02em; opacity:.92; }
+  .hero { background:linear-gradient(135deg,#00707b,#004c54); color:#fff;
+          border-radius:18px; padding:22px; position:relative;
+          overflow:hidden; }
+  .hero .watermark { position:absolute; right:-18px; bottom:-26px;
+          width:190px; opacity:.13; pointer-events:none; }
+  .hero > :not(.watermark) { position:relative; z-index:1; }
+  .lockup { display:flex; align-items:center; gap:10px; }
+  .lockup svg { width:42px; height:42px; flex:none; }
+  .wordmark { font-weight:750; font-size:1.25rem; letter-spacing:.01em; }
+  .wordmark .deck { opacity:.72; font-weight:650; }
+  #refresh { margin-left:auto; background:rgba(255,255,255,.14);
+          color:#fff; border:1px solid rgba(255,255,255,.55);
+          border-radius:999px; padding:6px 14px; cursor:pointer;
+          font-size:.88rem; }
+  #refresh:hover { background:rgba(255,255,255,.24); }
   .headline { font-size:2rem; font-weight:750; margin:8px 0 2px; }
   .sub { opacity:.88; }
   .toolbar { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
@@ -38,7 +50,7 @@
   .cardstack { position:relative; }
   .cardface { background:linear-gradient(135deg,#006D77,#004c54); color:#fff;
               border-radius:16px; padding:18px; margin-top:10px;
-              aspect-ratio:1.586; display:flex; flex-direction:column;
+              width:100%; aspect-ratio:1.586; display:flex; flex-direction:column;
               justify-content:space-between; max-height:230px;
               position:relative; z-index:2; overflow:hidden; }
   .cardface.has-image { background-size:cover; background-position:center; }
@@ -118,7 +130,11 @@
 <body>
 <main>
   <section class="hero">
-    <div class="wordmark">WrenDeck</div>
+    <span class="watermark"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="34" width="40" height="26" rx="5" fill="#f3e9d2" transform="rotate(-7 26 47)"/><rect x="16" y="36" width="40" height="26" rx="5" fill="#ffffff" transform="rotate(5 36 49)"/><path d="M20 34c-2-9 4-17 12-18l9-9c1 5 0 9-2 12 5 2 8 7 7 12-1 7-8 11-15 10-6-1-10-3-11-7z" fill="#ffffff"/><path d="M31 24c4 0 8 3 9 7-4 1-9-1-11-5z" fill="#bfe3e6"/><circle cx="37" cy="21" r="1.8" fill="#004c54"/><path d="M43 18l6 1-5 3z" fill="#f3e9d2"/></svg></span>
+    <div class="lockup"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="34" width="40" height="26" rx="5" fill="#f3e9d2" transform="rotate(-7 26 47)"/><rect x="16" y="36" width="40" height="26" rx="5" fill="#ffffff" transform="rotate(5 36 49)"/><path d="M20 34c-2-9 4-17 12-18l9-9c1 5 0 9-2 12 5 2 8 7 7 12-1 7-8 11-15 10-6-1-10-3-11-7z" fill="#ffffff"/><path d="M31 24c4 0 8 3 9 7-4 1-9-1-11-5z" fill="#bfe3e6"/><circle cx="37" cy="21" r="1.8" fill="#004c54"/><path d="M43 18l6 1-5 3z" fill="#f3e9d2"/></svg>
+      <span class="wordmark">Wren<span class="deck">Deck</span></span>
+      <button id="refresh" hidden>Refresh</button>
+    </div>
     <div class="headline" id="headline">—</div>
     <div class="sub" id="headline-sub">Loading…</div>
   </section>
@@ -178,55 +194,436 @@
    image_ref in the loaded ledger, so removal survives reloading
    that ledger instead of the image reappearing. */
 const SAMPLE_LEDGER = /* SAMPLE DATA — FAKE, replace via loadLedger() */ {
-  schema_version: 1,
-  person: { id: "sample-person", display_name: "Sample User" },
-  products: [{
-    id: "example-travel", name: "Example Travel Rewards Card",
-    identity: { issuing_bank: { name: "Example Bank", confidence: "high",
-                  source: "https://example.com/travel-terms" },
-                network: "ExampleNet", aliases: ["Example Travel"] },
-    source: "https://example.com/travel-benefits",
-    researched_at: "2026-01-05", ttl_days: 90,
-    benefits: [
-      { id: "dining-credit", name: "Dining credit", amount_cents: 5000,
-        period: "quarterly", reset: "calendar", tracked: true,
-        eligible_merchants: ["Sample Bistro"],
-        credit_labels: ["EXAMPLE DINING CREDIT"],
-        source: "https://example.com/travel-benefits",
-        researched_at: "2026-01-05", ttl_days: 90 },
-      { id: "lounge-credit", name: "Lounge credit", amount_cents: 20000,
-        period: "annual", reset: "calendar", tracked: false,
-        eligible_merchants: [], credit_labels: ["EXAMPLE LOUNGE CREDIT"],
-        source: "https://example.com/travel-benefits",
-        researched_at: "2026-01-05", ttl_days: 90 },
-      { id: "rideshare-cash", name: "Rideshare cash", amount_cents: 1000,
-        period: "monthly", reset: "calendar", tracked: true,
-        untrackable: true,
-        untrackable_reason: "Paid into the rideshare account.",
-        eligible_merchants: [], credit_labels: [],
-        source: "https://example.com/travel-benefits",
-        researched_at: "2026-01-05", ttl_days: 90 }
-    ]
-  }],
-  cards: [{
-    id: "card-example-4242", product_id: "example-travel", last_four: "4242",
-    account_type: "credit", history_start: "2026-01-01",
-    fee: { amount_cents: 25000, last_charged: "2026-01-15",
-           next_expected: "2027-01-15" },
-    harvested_cents: 2000, harvested_partial: false,
-    progress: [
-      { benefit_id: "dining-credit", period_start: "2026-01-01",
-        period_end: "2026-03-31", claimed_cents: 2000,
-        remaining_cents: 3000, state: "partial" },
-      { benefit_id: "lounge-credit", period_start: "2026-01-01",
-        period_end: "2026-12-31", claimed_cents: 0,
-        remaining_cents: 20000, state: "unused" },
-      { benefit_id: "rideshare-cash", period_start: "2026-02-01",
-        period_end: "2026-02-28", claimed_cents: 0,
-        remaining_cents: 1000, state: "unknown" }
-    ]
-  }],
-  alerts_sent: [], updated_at: "2026-02-15T12:00:00Z"
+  "alerts_sent": [],
+  "cards": [
+    {
+      "account_type": "credit",
+      "connector_account_ref": "sample-acct-1",
+      "fee": {
+        "amount_cents": 25000,
+        "last_charged": "2026-01-15",
+        "next_expected": "2027-01-15"
+      },
+      "harvested_cents": 3500,
+      "harvested_partial": true,
+      "history_start": "2025-12-15",
+      "id": "card-example-4242",
+      "last_four": "4242",
+      "product_id": "example-travel",
+      "progress": [
+        {
+          "benefit_id": "dining-credit",
+          "claimed_cents": 2000,
+          "evidence": [
+            {
+              "amount_cents": -2000,
+              "date": "2026-02-10",
+              "description": "EXAMPLE DINING CREDIT"
+            }
+          ],
+          "period_end": "2026-03-31",
+          "period_start": "2026-01-01",
+          "remaining_cents": 3000,
+          "state": "partial"
+        },
+        {
+          "benefit_id": "streaming-credit",
+          "claimed_cents": 1500,
+          "evidence": [
+            {
+              "amount_cents": -1500,
+              "date": "2026-02-03",
+              "description": "EXAMPLE STREAMING CREDIT"
+            }
+          ],
+          "period_end": "2026-02-28",
+          "period_start": "2026-02-01",
+          "remaining_cents": 0,
+          "state": "used"
+        },
+        {
+          "benefit_id": "lounge-credit",
+          "claimed_cents": 0,
+          "evidence": [],
+          "period_end": "2026-12-31",
+          "period_start": "2026-01-01",
+          "remaining_cents": 20000,
+          "state": "unused"
+        },
+        {
+          "benefit_id": "grocery-credit",
+          "period_start": "2026-01-01",
+          "period_end": "2026-03-31",
+          "claimed_cents": 1000,
+          "remaining_cents": 3000,
+          "state": "partial",
+          "evidence": [
+            {
+              "amount_cents": -1000,
+              "date": "2026-02-01",
+              "description": "EXAMPLE GROCERY CREDIT"
+            }
+          ]
+        },
+        {
+          "benefit_id": "department-store-credit",
+          "period_start": "2025-07-01",
+          "period_end": "2026-01-31",
+          "claimed_cents": 0,
+          "remaining_cents": 5000,
+          "state": "unused",
+          "evidence": []
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "account_type": "credit",
+      "connector_account_ref": "sample-acct-2",
+      "fee": {
+        "amount_cents": 9900,
+        "last_charged": "2026-01-20",
+        "next_expected": "2027-01-20"
+      },
+      "harvested_cents": 0,
+      "harvested_partial": false,
+      "history_start": "2026-01-01",
+      "id": "card-sample-9876",
+      "last_four": "9876",
+      "product_id": "sample-airlines",
+      "progress": [
+        {
+          "benefit_id": "airline-fee-credit",
+          "claimed_cents": 0,
+          "evidence": [],
+          "period_end": "2026-12-31",
+          "period_start": "2026-01-01",
+          "remaining_cents": 10000,
+          "state": "unused"
+        },
+        {
+          "benefit_id": "rideshare-cash",
+          "claimed_cents": 0,
+          "evidence": [],
+          "period_end": "2026-02-28",
+          "period_start": "2026-02-01",
+          "remaining_cents": 1000,
+          "state": "unknown"
+        },
+        {
+          "benefit_id": "hotel-credit",
+          "period_start": "2026-01-01",
+          "period_end": "2026-06-30",
+          "claimed_cents": 0,
+          "remaining_cents": 15000,
+          "state": "unused",
+          "eligible_spend_cents": 125000,
+          "evidence": []
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "account_type": "credit",
+      "connector_account_ref": "sample-acct-3",
+      "fee": {
+        "amount_cents": 25000,
+        "last_charged": "2026-01-15",
+        "next_expected": "2027-01-15"
+      },
+      "harvested_cents": 0,
+      "harvested_partial": false,
+      "history_start": "2026-01-01",
+      "id": "card-example-4243",
+      "last_four": "4243",
+      "product_id": "example-travel",
+      "progress": [
+        {
+          "benefit_id": "dining-credit",
+          "claimed_cents": 0,
+          "evidence": [],
+          "period_end": "2026-03-31",
+          "period_start": "2026-01-01",
+          "remaining_cents": 5000,
+          "state": "unused"
+        },
+        {
+          "benefit_id": "streaming-credit",
+          "claimed_cents": 0,
+          "evidence": [],
+          "period_end": "2026-02-28",
+          "period_start": "2026-02-01",
+          "remaining_cents": 1500,
+          "state": "unused"
+        },
+        {
+          "benefit_id": "lounge-credit",
+          "claimed_cents": 0,
+          "evidence": [],
+          "period_end": "2026-12-31",
+          "period_start": "2026-01-01",
+          "remaining_cents": 20000,
+          "state": "unused"
+        },
+        {
+          "benefit_id": "grocery-credit",
+          "period_start": "2026-01-01",
+          "period_end": "2026-03-31",
+          "claimed_cents": 0,
+          "remaining_cents": 4000,
+          "state": "unused",
+          "evidence": []
+        },
+        {
+          "benefit_id": "department-store-credit",
+          "period_start": "2025-07-01",
+          "period_end": "2026-01-31",
+          "claimed_cents": 0,
+          "remaining_cents": 5000,
+          "state": "unused",
+          "evidence": []
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "id": "card-example-1111",
+      "product_id": "example-basic",
+      "last_four": "1111",
+      "account_type": "credit",
+      "connector_account_ref": "sample-acct-4",
+      "history_start": "2026-01-01",
+      "fee": {
+        "amount_cents": 0
+      },
+      "harvested_cents": 0,
+      "harvested_partial": false,
+      "progress": [],
+      "status": "active"
+    }
+  ],
+  "declined_cards": [],
+  "person": {
+    "display_name": "Sample User",
+    "id": "sample-person"
+  },
+  "products": [
+    {
+      "benefits": [
+        {
+          "amount_cents": 5000,
+          "credit_labels": [
+            "EXAMPLE DINING CREDIT"
+          ],
+          "currency": "USD",
+          "eligible_merchants": [
+            "Sample Bistro"
+          ],
+          "id": "dining-credit",
+          "name": "Dining credit",
+          "period": "quarterly",
+          "researched_at": "2026-01-05",
+          "reset": "calendar",
+          "source": "https://example.com/travel-benefits",
+          "tracked": true,
+          "ttl_days": 90
+        },
+        {
+          "amount_cents": 1500,
+          "credit_labels": [
+            "EXAMPLE STREAMING CREDIT"
+          ],
+          "currency": "USD",
+          "eligible_merchants": [
+            "Sample Stream"
+          ],
+          "id": "streaming-credit",
+          "name": "Streaming credit",
+          "period": "monthly",
+          "researched_at": "2026-01-05",
+          "reset": "calendar",
+          "source": "https://example.com/travel-benefits",
+          "tracked": true,
+          "ttl_days": 90
+        },
+        {
+          "amount_cents": 20000,
+          "credit_labels": [
+            "EXAMPLE LOUNGE CREDIT"
+          ],
+          "currency": "USD",
+          "eligible_merchants": [],
+          "id": "lounge-credit",
+          "name": "Lounge credit",
+          "period": "annual",
+          "researched_at": "2026-01-05",
+          "reset": "calendar",
+          "source": "https://example.com/travel-benefits",
+          "tracked": false,
+          "ttl_days": 90
+        },
+        {
+          "currency": "USD",
+          "eligible_merchants": [
+            "Sample Market"
+          ],
+          "credit_labels": [
+            "EXAMPLE GROCERY CREDIT"
+          ],
+          "period": "quarterly",
+          "reset": "calendar",
+          "tracked": true,
+          "source": "https://example.com/travel-benefits",
+          "researched_at": "2026-01-05",
+          "ttl_days": 90,
+          "id": "grocery-credit",
+          "name": "Grocery credit (retiring)",
+          "amount_cents": 4000,
+          "effective_end": "2026-06-30"
+        },
+        {
+          "currency": "USD",
+          "eligible_merchants": [
+            "Sample Department Store"
+          ],
+          "credit_labels": [
+            "EXAMPLE STORE CREDIT"
+          ],
+          "period": "semiannual",
+          "reset": "calendar",
+          "tracked": true,
+          "source": "https://example.com/travel-benefits",
+          "researched_at": "2026-01-05",
+          "ttl_days": 90,
+          "id": "department-store-credit",
+          "name": "Department store credit",
+          "amount_cents": 5000,
+          "status": "ended",
+          "effective_end": "2026-01-31"
+        }
+      ],
+      "id": "example-travel",
+      "identity": {
+        "aliases": [
+          "Example Travel",
+          "ETR"
+        ],
+        "issuing_bank": {
+          "confidence": "high",
+          "name": "Example Bank",
+          "source": "https://example.com/travel-terms"
+        },
+        "network": "ExampleNet"
+      },
+      "name": "Example Travel Rewards Card",
+      "researched_at": "2026-01-05",
+      "source": "https://example.com/travel-benefits",
+      "ttl_days": 90
+    },
+    {
+      "benefits": [
+        {
+          "amount_cents": 10000,
+          "credit_labels": [
+            "SAMPLE AIRLINE FEE CREDIT"
+          ],
+          "currency": "USD",
+          "eligible_merchants": [
+            "Sample Airlines"
+          ],
+          "id": "airline-fee-credit",
+          "name": "Airline fee credit",
+          "period": "annual",
+          "researched_at": "2026-01-05",
+          "reset": "calendar",
+          "source": "https://example.com/airlines-benefits",
+          "tracked": true,
+          "ttl_days": 90
+        },
+        {
+          "amount_cents": 1000,
+          "credit_labels": [],
+          "currency": "USD",
+          "eligible_merchants": [],
+          "id": "rideshare-cash",
+          "name": "Rideshare cash",
+          "period": "monthly",
+          "researched_at": "2026-01-05",
+          "reset": "calendar",
+          "source": "https://example.com/airlines-benefits",
+          "tracked": true,
+          "ttl_days": 90,
+          "untrackable": true,
+          "untrackable_reason": "Paid into the rideshare account, never appears in card transactions."
+        },
+        {
+          "currency": "USD",
+          "eligible_merchants": [
+            "Sample Hotels"
+          ],
+          "credit_labels": [
+            "SAMPLE HOTEL CREDIT"
+          ],
+          "period": "semiannual",
+          "reset": "calendar",
+          "tracked": true,
+          "source": "https://example.com/airlines-benefits",
+          "researched_at": "2026-01-05",
+          "ttl_days": 90,
+          "id": "hotel-credit",
+          "name": "Hotel credit",
+          "amount_cents": 15000,
+          "spend_threshold_cents": 300000
+        }
+      ],
+      "id": "sample-airlines",
+      "identity": {
+        "aliases": [
+          "Sample Miles Card"
+        ],
+        "co_brand_partner": {
+          "confidence": "high",
+          "name": "Sample Airlines",
+          "source": "https://example.com/airlines-card"
+        },
+        "issuing_bank": {
+          "confidence": "high",
+          "name": "Fictional Financial",
+          "source": "https://example.com/airlines-terms"
+        },
+        "loyalty_program": {
+          "confidence": "medium",
+          "name": "Sample Miles"
+        },
+        "network": "ExampleNet"
+      },
+      "name": "Sample Airlines Card",
+      "researched_at": "2026-01-05",
+      "source": "https://example.com/airlines-benefits",
+      "ttl_days": 90
+    },
+    {
+      "id": "example-basic",
+      "name": "Example Basic Card",
+      "identity": {
+        "issuing_bank": {
+          "name": "Example Bank",
+          "confidence": "high",
+          "source": "https://example.com/basic-terms"
+        },
+        "network": "ExampleNet",
+        "aliases": [
+          "Example Basic"
+        ]
+      },
+      "source": "https://example.com/basic-benefits",
+      "researched_at": "2026-01-05",
+      "ttl_days": 90,
+      "benefits": []
+    }
+  ],
+  "schema_version": 1,
+  "updated_at": "2026-02-15T12:00:00Z"
 };
 
 let ledger = null, tab = "overview", frame = "month", query = "", issuer = "";
@@ -306,6 +703,12 @@ const isEnded = (b) => b.status === "ended"
 /* Not yet available: effective_start is the first usable date. */
 const isNotYet = (b) => Boolean(b.effective_start)
   && b.effective_start > todayIso();
+/* Retiring (sunsetting): announced to end on a future date. Still
+   live value, but labeled amber "retiring · last usable <date>"
+   everywhere so the retirement is visible before the final
+   period expires; past effective_end it is ended history. */
+const isRetiring = (b) => Boolean(b.effective_end)
+  && b.effective_end >= todayIso() && b.status !== "ended";
 const isLive = (r) => r.benefit.tracked && !r.benefit.untrackable
   && !isEnded(r.benefit) && !isNotYet(r.benefit)
   && r.card.status !== "archived"
@@ -340,7 +743,18 @@ function matches(r) {
   if (!matchesIssuer(r.product)) return false;
   return queryMatches(benefitHay(r.product, r.benefit, [r.card.last_four]));
 }
+function retiringBadge(b) {
+  return isRetiring(b)
+    ? `<span class="pill amber">retiring · last usable ${esc(b.effective_end)}</span> `
+    : "";
+}
 function pill(r) {
+  /* Retiring is an additional badge, never a replacement: the
+     state pill below (ignored / starts / expired / pending /
+     used / unknown / days left) must still render alongside it. */
+  return retiringBadge(r.benefit) + statePill(r);
+}
+function statePill(r) {
   if (r.card.status === "archived") return '<span class="pill">archived</span>';
   if (r.benefit.untrackable) return '<span class="pill">can\'t track</span>';
   if (isEnded(r.benefit)) return '<span class="pill">ended</span>';
@@ -404,7 +818,7 @@ function benefitRow(r, showCard) {
       isExpired(r) ? "expired" : ""].filter(Boolean);
     return `<div class="completed-row${greyed ? " greyed" : ""}">
       <div>${label} <span class="muted">· fully used — ${money(r.prog.claimed_cents, cur)} of ${money(r.benefit.amount_cents, cur)} claimed${notes.length ? " · " + notes.join(" · ") : ""}</span></div>
-      <div><span class="pill">used</span></div></div>`;
+      <div>${retiringBadge(r.benefit)}<span class="pill">used</span></div></div>`;
   }
   // Pending and unknown figures are estimates, never proven claims:
   // label them as such instead of rendering ordinary claimed/left.
@@ -619,6 +1033,7 @@ function render() {
             <span class="muted">· ${money(b.amount_cents, b.currency || "USD")} / ${esc(b.period)}</span></span>
           ${b.untrackable ? '<span class="pill">can\'t track</span>' : ""}
           ${isEnded(b) ? '<span class="pill">ended</span>' : ""}
+          ${isRetiring(b) ? `<span class="pill amber">retiring · last usable ${esc(b.effective_end)}</span>` : ""}
         </label>`;
       }
       html += "</div>";
@@ -826,6 +1241,12 @@ document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
 document.querySelectorAll("[data-frame]").forEach((b) =>
   b.onclick = () => { frame = b.dataset.frame; render(); });
 $("search").addEventListener("input", (e) => { query = e.target.value; render(); });
+/* Refresh is host-driven: the template never fetches transactions.
+   The button appears only when the host provides the hook. */
+if (typeof window.WrenDeckRequestRefresh === "function") {
+  $("refresh").hidden = false;
+  $("refresh").onclick = () => window.WrenDeckRequestRefresh();
+}
 loadLedger(SAMPLE_LEDGER);
 </script>
 </body>
