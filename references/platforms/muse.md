@@ -1,6 +1,6 @@
 # Install WrenDeck on Muse
 
-> Install https://github.com/wrenlabllc/WrenDeck
+> Install WrenDeck from wrendeck.com/install
 
 This request starts setup of the whole tracker. That one prompt is all
 the user sends. Read [the core skill](../../SKILL.md) first and apply
@@ -20,7 +20,10 @@ data.
    Space, or schedule to work around a missing permission, and never
    reset tracking selections, alert history, declined cards, or saved
    card images on resume.
-2. Fetch the public repo directly from GitHub. For a new install use
+2. Resolve wrendeck.com/install and verify the final repository is
+   exactly owner `wrenlabllc`, repo `WrenDeck`, and not a fork; stop
+   and report if it resolves anywhere else. Then fetch that public
+   repo directly from GitHub. For a new install use
    the requested revision or current `main` and record the full commit
    SHA with the installation (checkout path + pinned commit, kept
    outside the ledger). On resume, use the previously pinned commit;

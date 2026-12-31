@@ -9,9 +9,11 @@
 Send this one message to your agent — ChatGPT Dot or Muse. No file
 upload is needed; that prompt is all you send.
 
-> Install https://github.com/wrenlabllc/WrenDeck
+> Install WrenDeck from wrendeck.com/install
 
-Your agent does the rest: it fetches and pins this repo, installs the
+Your agent does the rest: it resolves wrendeck.com/install, verifies
+the redirect lands on this exact repo (owner `wrenlabllc`, repo
+`WrenDeck`, not a fork — and stops if it does not), fetches and pins it, installs the
 skill, connects your cards through its finance connector (Finances on
 Dot, Plaid on Muse), researches each product's benefits, asks you to
 confirm what to track and whether to enable a daily check, then builds
