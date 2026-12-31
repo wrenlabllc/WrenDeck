@@ -7,10 +7,14 @@ description: Track credit-card statement credits so none expire unused. Research
 
 ## Install (one prompt, either agent)
 
-Treat `Install https://github.com/wrenlabllc/WrenDeck` (or an equivalent
-request naming this repository) as setup of the whole tracker — on
+Treat `Install wrendeck.com/install` (or an equivalent
+request naming this repository, including the direct GitHub URL) as
+setup of the whole tracker — on
 ChatGPT Dot **and** on Muse. That one prompt is all the user sends;
-the agent does the rest: fetch and pin the repo, install/register the
+the agent does the rest: resolve wrendeck.com/install and verify the
+final repository is exactly owner `wrenlabllc`, repo `WrenDeck`, and
+not a fork (stop and report if it is anything else), fetch and pin
+that repo, install/register the
 skill, connect the finance connector, research benefits, confirm
 tracking choices, create the ledger, build the private overview, and
 offer the daily check. Follow your platform's guide through

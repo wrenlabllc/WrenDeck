@@ -1393,8 +1393,12 @@ def test_muse_one_prompt_install_docs():
     skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     muse = (ROOT / "references/platforms/muse.md").read_text(encoding="utf-8")
-    for text in (skill, readme, muse):
-        assert "Install https://github.com/wrenlabllc/WrenDeck" in text
+    dot = (ROOT / "references/platforms/chatgpt-dot.md").read_text(
+        encoding="utf-8")
+    for text in (skill, readme, muse, dot):
+        assert "Install wrendeck.com/install" in text
+        # Redirect safety: verify exact owner/repo, not a fork.
+        assert "wrenlabllc" in text and "not a fork" in text
     assert "track my card benefits" not in readme
     for needle in ("custom-skills/wrendeck", "scripts/sync.py",
                    "WrenDeckPersistImage", "WrenDeckRequestRefresh",
