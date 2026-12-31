@@ -1396,7 +1396,7 @@ def test_muse_one_prompt_install_docs():
     dot = (ROOT / "references/platforms/chatgpt-dot.md").read_text(
         encoding="utf-8")
     for text in (skill, readme, muse, dot):
-        assert "Install WrenDeck from wrendeck.com/install" in text
+        assert "Install wrendeck.com/install" in text
         # Redirect safety: verify exact owner/repo, not a fork.
         assert "wrenlabllc" in text and "not a fork" in text
     assert "track my card benefits" not in readme

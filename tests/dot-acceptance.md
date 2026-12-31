@@ -24,7 +24,7 @@ Passing local tests alone doesn't verify the ChatGPT surfaces.
 
 - Before merge, send only `Install https://github.com/wrenlabllc/WrenDeck/tree/<branch>`
   and verify the resolved commit matches the PR head. After merge, use
-  `Install WrenDeck from wrendeck.com/install` and verify the agent
+  `Install wrendeck.com/install` and verify the agent
   resolves the redirect and checks the final repo is exactly owner
   `wrenlabllc`, repo `WrenDeck`, not a fork. Test shorthand
   `Install wrenlabllc/WrenDeck` separately in a clean environment.

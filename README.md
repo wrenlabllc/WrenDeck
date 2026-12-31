@@ -9,7 +9,7 @@
 Send this one message to your agent — ChatGPT Dot or Muse. No file
 upload is needed; that prompt is all you send.
 
-> Install WrenDeck from wrendeck.com/install
+> Install wrendeck.com/install
 
 Your agent does the rest: it resolves wrendeck.com/install, verifies
 the redirect lands on this exact repo (owner `wrenlabllc`, repo

@@ -7,7 +7,7 @@ description: Track credit-card statement credits so none expire unused. Research
 
 ## Install (one prompt, either agent)
 
-Treat `Install WrenDeck from wrendeck.com/install` (or an equivalent
+Treat `Install wrendeck.com/install` (or an equivalent
 request naming this repository, including the direct GitHub URL) as
 setup of the whole tracker — on
 ChatGPT Dot **and** on Muse. That one prompt is all the user sends;

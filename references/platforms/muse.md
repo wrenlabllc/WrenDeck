@@ -1,6 +1,6 @@
 # Install WrenDeck on Muse
 
-> Install WrenDeck from wrendeck.com/install
+> Install wrendeck.com/install
 
 This request starts setup of the whole tracker. That one prompt is all
 the user sends. Read [the core skill](../../SKILL.md) first and apply

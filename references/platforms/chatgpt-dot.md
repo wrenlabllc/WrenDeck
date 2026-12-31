@@ -1,6 +1,6 @@
 # Install WrenDeck on ChatGPT Dot
 
-> Install WrenDeck from wrendeck.com/install
+> Install wrendeck.com/install
 
 This request starts setup. Dot coordinates the steps below using its own
 tools. The repository provides instructions, offline computation and the
